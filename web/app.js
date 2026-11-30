@@ -100,16 +100,17 @@
   }
   async function importFile(file) {
     if (!file) return;
-    if (!/\.dem$/i.test(file.name)) { error('请选择 .dem 格式的 CS2 Demo 文件。压缩包请先解压。'); return; }
+    if (!(window.ReplayHosted ? /\.(dem|zip)$/i : /\.dem$/i).test(file.name)) { error('请选择 .dem 格式的 CS2 Demo 文件。压缩包请先解压。'); return; }
     if (!file.size) { error('这个文件是空的，请选择完整的 .dem 文件。'); return; }
     if (file.size > 2 * 1024 * 1024 * 1024) { error('这个 Demo 超过 2 GB，当前版本支持导入不大于 2 GB 的 .dem 文件。'); return; }
     const { generation, signal } = beginRequest();
     $('loading-title').textContent = '正在导入 Demo';
-    setLoading(true, `${file.name} · ${(file.size / 1048576).toFixed(1)} MB · 传送至本机解析器`);
+    setLoading(true, `${file.name} · ${(file.size / 1048576).toFixed(1)} MB · ${window.ReplayHosted ? '在浏览器中解析' : '传送至本机解析器'}`);
     try {
       const form = new FormData();
       form.append('demo', file);
-      const result = await json(await fetch('/api/demos', { method: 'POST', body: form, signal }));
+      const send = window.ReplayLibrary.importTransport(window.location.href, window.ReplayOfflineStore, fetch);
+      const result = await json(await send('/api/demos', { method: 'POST', body: form, signal }));
       if (!result.id) throw new Error('解析器没有返回任务编号，请重试。');
       // Identical uploads can reuse a catalog job owned by other pages. Only
       // a newly created upload belongs to this request's cancellation cleanup.
@@ -236,11 +237,11 @@
     if (!data.frames.every((frame, i) => finite(frame.t) && (!i || frame.t >= data.frames[i - 1].t))) throw new Error('Demo 的时间数据不完整，无法建立回放。');
     state.data = data;
     const analysisLink = document.querySelector('a[href^="/analysis.html"]');
-    if (analysisLink) analysisLink.href = data.synthetic ? '/analysis.html' : `/analysis.html?demo=${encodeURIComponent(data.id)}`;
+    if (analysisLink) analysisLink.href = data.synthetic ? './analysis.html' : `./analysis.html?demo=${encodeURIComponent(data.id)}`;
     const statisticsLink = $('statistics-link');
-    if (statisticsLink) statisticsLink.href = data.synthetic ? '/statistics.html' : `/statistics.html?demo=${encodeURIComponent(data.id)}`;
+    if (statisticsLink) statisticsLink.href = data.synthetic ? './statistics.html' : `./statistics.html?demo=${encodeURIComponent(data.id)}`;
     const insightsLink = $('insights-link');
-    if (insightsLink) insightsLink.href = `/insights.html?demo=${data.synthetic ? 'sample' : encodeURIComponent(data.id)}`;
+    if (insightsLink) insightsLink.href = `./insights.html?demo=${data.synthetic ? 'sample' : encodeURIComponent(data.id)}`;
     state.t = 0;
     state.frameIndex = 0;
     state.speed = 1;

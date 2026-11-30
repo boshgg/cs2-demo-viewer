@@ -44,6 +44,12 @@
     stopped(options);
     return { id: selected.id, data };
   }
+  // A failed hosted script must never turn a browser-only import into an upload.
+  function importTransport(pageURL, offlineStore, network) {
+    if (offlineStore) return (path, options) => offlineStore.fetch(path, options);
+    if (['127.0.0.1', 'localhost', '[::1]'].includes(new URL(pageURL).hostname)) return network;
+    throw new Error('浏览器离线解析器未就绪，请刷新页面后重试。');
+  }
   function sourcePaths(demo) {
     return (Array.isArray(demo?.sources) ? demo.sources : []).map(source => `${source?.path || ''}${source?.member ? ` › ${source.member}` : ''}`).filter(Boolean);
   }
@@ -211,7 +217,14 @@
         const action = make('button', unavailable ? '源文件不可用' : demo.status === 'ready' ? '播放' : demo.status === 'error' ? '重试播放' : demo.status === 'queued' || demo.status === 'parsing' ? '查看进度' : '解析并播放', 'button secondary compact replay-library-play');
         action.type = 'button'; action.disabled = unavailable; action.setAttribute('aria-label', `播放 ${demo.name || '录像'}`);
         action.addEventListener('click', () => { close(); onSelect?.(demo); });
-        row.append(details, action); container.append(row);
+        row.append(details, action);
+        if (demo.sourceType && !unavailable) {
+          const separate = make('a', '新标签回放 ↗', 'text-button');
+          separate.href = './?demo=' + encodeURIComponent(demo.id);
+          separate.target = '_blank'; separate.rel = 'noopener';
+          row.append(separate);
+        }
+        container.append(row);
         }
       }
       if (!shown.length) list.append(make('p', demos.length ? '当前文件夹或搜索没有匹配的录像，可切换文件夹或显示全部。' : scanning ? '正在发现录像，请稍候…' : '选择存放 .dem 或 .zip 的文件夹，或在添加录像后点击刷新。', 'replay-library-empty'));
@@ -273,5 +286,5 @@
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
     return { show, close, refresh, reload, isOpen: () => open };
   }
-  return { create, loadReplay, matches, sourcePaths, folderSourcePaths, folderKeys, folderLabel, folderOptions, inFolder, groupByFolder, viewFolderGroups, createFolderExpansion, viewStorageKey };
+  return { create, loadReplay, importTransport, matches, sourcePaths, folderSourcePaths, folderKeys, folderLabel, folderOptions, inFolder, groupByFolder, viewFolderGroups, createFolderExpansion, viewStorageKey };
 });

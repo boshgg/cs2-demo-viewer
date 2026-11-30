@@ -50,7 +50,7 @@
     }
     function setError(message) { $('multi-error').hidden = !message; $('multi-error').textContent = message || ''; }
     function td(row, text, className) { const cell = node('td', text, className); row.append(cell); return cell; }
-    function replay(demoId, time) { const url = new URL('/', win.location.href); url.searchParams.set('demo', demoId); if (finite(time)) url.searchParams.set('t', String(Math.max(0, time))); return url.pathname + url.search; }
+    function replay(demoId, time) { const url = new URL('./', win.location.href); url.searchParams.set('demo', demoId); if (finite(time)) url.searchParams.set('t', String(Math.max(0, time))); return url.pathname + url.search; }
     function replayCell(row, id, time) { const link = node('a', '回放 ↗', 'text-button'); link.href = replay(id, time); link.target = '_blank'; link.rel = 'noopener'; td(row).append(link); }
     function summaryCells(row, summary) { td(row, signed(summary.score), summary.score > 0 ? 'value-positive' : summary.score < 0 ? 'value-negative' : 'value-zero'); td(row, format(summary.pistolMismatchKills), summary.pistolMismatchKills > 0 ? 'pistol-mismatch-value' : 'value-zero'); td(row, `${summary.scoredKills} / ${summary.excludedKills}`); td(row, format(summary.deaths)); }
     function emptyRow(body, columns, message = '当前筛选没有记录。') { const row = node('tr'), cell = td(row, message, 'empty-row'); cell.colSpan = columns; body.append(row); }

@@ -77,13 +77,7 @@ func (r *countedReader) Read(p []byte) (int, error) {
 	return n, e
 }
 
-func parseDemo(ctx context.Context, path, id, name string, progress func(float64)) (result *DemoData, err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			result = nil
-			err = demoParseError(fmt.Errorf("%v", v))
-		}
-	}()
+func parseDemo(ctx context.Context, path, id, name string, progress func(float64)) (*DemoData, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -93,7 +87,17 @@ func parseDemo(ctx context.Context, path, id, name string, progress func(float64
 	if err != nil {
 		return nil, err
 	}
-	reader := &countedReader{r: f}
+	return parseDemoReader(ctx, f, info.Size(), id, name, progress)
+}
+
+func parseDemoReader(ctx context.Context, source io.Reader, size int64, id, name string, progress func(float64)) (result *DemoData, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			result = nil
+			err = demoParseError(fmt.Errorf("%v", v))
+		}
+	}()
+	reader := &countedReader{r: source}
 	cfg := demo.DefaultParserConfig
 	cfg.MsgQueueBufferSize = 0 // bounded, deterministic event dispatch
 	p := demo.NewParserWithConfig(reader, cfg)
@@ -242,7 +246,7 @@ func parseDemo(ctx context.Context, path, id, name string, progress func(float64
 			return
 		}
 		if p.CurrentFrame()%256 == 0 {
-			progress(math.Min(.94, float64(reader.bytes.Load())/float64(info.Size())*.94))
+			progress(math.Min(.94, float64(reader.bytes.Load())/float64(size)*.94))
 		}
 		gs := p.GameState()
 		if gs.IsWarmupPeriod() {

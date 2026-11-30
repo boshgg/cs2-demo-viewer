@@ -1,0 +1,38 @@
+[Unit]
+Description=BoshGG CS2 Demo Viewer
+After=network.target boshgg.service
+
+[Service]
+Type=simple
+User=boshgg-viewer
+Group=boshgg-viewer
+WorkingDirectory=/var/lib/boshgg-viewer
+StateDirectory=boshgg-viewer
+StateDirectoryMode=0750
+ExecStart=/opt/boshgg-viewer/current/cs2-viewer -hosted-origin https://boshgg.com -base-path /viewer/ -site-session-url http://127.0.0.1:3000/api/auth/me -port 8768 -data-dir /var/lib/boshgg-viewer -demo-dir /srv/boshgg-viewer/demos
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGINT
+TimeoutStopSec=25
+Environment=GOMAXPROCS=2
+Environment=GOMEMLIMIT=640MiB
+MemoryHigh=800M
+MemoryMax=1G
+CPUQuota=120%
+TasksMax=80
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+CapabilityBoundingSet=
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

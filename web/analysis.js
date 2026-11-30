@@ -925,7 +925,8 @@
     pausePlayback('已暂停：正在导入比赛。');
     if (state.uploading || catalogAdding) { message('正在加入这一批比赛，请完成后再添加文件。'); return; }
     const list = [...files]; if (!list.length) return;
-    const invalid = list.find(f => !/\.dem$/i.test(f.name) || f.size === 0 || f.size > 2 * 1024 ** 3);
+    const format = window.ReplayHosted ? /\.(dem|zip)$/i : /\.dem$/i;
+    const invalid = list.find(f => !format.test(f.name) || f.size === 0 || f.size > 2 * 1024 ** 3);
     if (invalid) { message(`${invalid.name} 不是可导入的 .dem 文件：请先解压，文件必须非空且不超过 2 GiB。`); return; }
     message(''); state.uploading = true; state.cancelled = false; state.queued = list; state.pendingCount = list.length; state.controller = new AbortController();
     clearTimeout(libraryTimer);
@@ -933,16 +934,20 @@
     const failures = []; let focused = false, hadShared = false;
     for (let i = 0; i < list.length && !state.cancelled; i++) {
       const file = list[i]; state.currentJob = null; let shared = false;
-      $('upload-message').textContent = `上传 ${i + 1}/${list.length} · ${file.name}`; $('upload-progress').value = 0;
+      $('upload-message').textContent = `${window.ReplayHosted ? '本机解析' : '上传'} ${i + 1}/${list.length} · ${file.name}`; $('upload-progress').value = 0;
       try {
         const form = new FormData(); form.append('demo', file);
-        const job = await json(await fetch('/api/demos?mode=analysis', { method: 'POST', body: form, signal: state.controller.signal }));
+        const send = window.ReplayLibrary.importTransport(location.href, window.ReplayOfflineStore, fetch);
+        const job = await json(await send('/api/demos?mode=analysis', { method: 'POST', body: form, signal: state.controller.signal }));
         shared = job.shared === true; hadShared ||= shared;
-        state.currentJob = job.id; state.pendingCount--;
-        state.jobs.set(job.id, { ...state.jobs.get(job.id), id: job.id, name: file.name, status: job.status || 'queued', owned: true });
-        if (state.selectedDemos) state.selectedDemos.add(job.id);
-        renderJobs(); save();
-        await pollJob(job.id, state.controller.signal, !focused); focused = true;
+        state.pendingCount--;
+        for (const id of job.ids?.length ? job.ids : [job.id]) {
+          state.currentJob = id;
+          state.jobs.set(id, { ...state.jobs.get(id), id, name: file.name, status: job.status || 'queued', owned: true });
+          state.selectedDemos?.add(id);
+          renderJobs(); save();
+          await pollJob(id, state.controller.signal, !focused); focused = true;
+        }
       } catch (error) {
         if (!state.cancelled) failures.push(`${file.name}：${error.message}`);
         if (state.currentJob && !shared) {
@@ -1085,7 +1090,7 @@
     const query = new URLSearchParams({demo: item.demoId, round: String(item.round)});
     if (Number.isFinite(item.time)) query.set('t', String(item.time));
     if (item.id) query.set('utility', item.id);
-    link.href = '/?' + query.toString();
+    link.href = (window.ReplayHostedBase || '/') + '?' + query.toString();
     link.target = '_blank'; link.rel = 'noopener';
     return link;
   }
@@ -1266,7 +1271,7 @@
     const max = Number(list.dataset.limit) || 80;
     for (const group of groups.slice(0, max)) {
       const button = node('button', null, `utility-card${state.selectedGroup?.id === group.id ? ' selected' : ''}`); button.setAttribute('aria-pressed', String(state.selectedGroup?.id === group.id));
-      const image = document.createElement('img'); image.src = `/icons/${utilityIcons[group.type] || 'unknown'}.svg`; image.alt = '';
+      const image = document.createElement('img'); image.src = `./icons/${utilityIcons[group.type] || 'unknown'}.svg`; image.alt = '';
       const timeLabel = $('analysis-utility-time').value === 'all' ? '' : ` · ${selectedUtilityTimeLabel()}`;
       const text = node('span'); text.append(node('strong', `${utilityNames[group.type] || group.type} · 落点 ${group.id.split('-')[1]}`), node('small', `${group.demoCount} 场 · ${group.playerCount} 人 · ${group.throws.filter(g => !g.unknown).length} 种已知投法${group.unknownStarts ? ` · ${group.unknownStarts} 次出手点未知` : ''}${timeLabel}`));
       const count = node('span', null, 'utility-card-count'); count.append(node('b', group.count), node('em', `${group.percent.toFixed(1)}%`));
@@ -1571,7 +1576,7 @@
     restoreSettings(saved);
     if (state.map) restoredView = { map: state.map, floor: $('analysis-floor').value };
     try {
-      state.worker = new Worker('/analysis-core.js');
+      state.worker = new Worker('./analysis-core.js');
       state.worker.onmessage = ({ data }) => {
         workerBusy = false;
         if (data.error) { if (data.id === state.request) analysisFailed(data.error); }

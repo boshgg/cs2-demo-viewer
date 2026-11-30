@@ -74,7 +74,7 @@
     syncActions();
     if (!target) return;
     try {
-      const data = await api('/api/insights/credential', { action: 'status', ...target });
+      const data = window.ReplayHosted ? await window.HostedInsights.credential(target, 'status') : await api('/api/insights/credential', { action: 'status', ...target });
       if (version !== keyVersion) return;
       keySaved = data.saved === true;
       message('key-status', keySaved ? '已保存在本机，可直接使用。' : '可立即保存，也可在分析成功后自动保存。');
@@ -94,7 +94,7 @@
     try {
       const payload = { ...target, action };
       if (action === 'save') payload.apiKey = key;
-      const data = await api('/api/insights/credential', payload);
+      const data = window.ReplayHosted ? await window.HostedInsights.credential(target, action, key) : await api('/api/insights/credential', payload);
       if (version !== keyVersion) return;
       keySaved = data.saved === true;
       if (action === 'save' && keySaved && apiKey.value.trim() === key) apiKey.value = '';
@@ -116,7 +116,7 @@
     }
     const response = await fetch(path, options);
     const data = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(data?.error || `请求失败（HTTP ${response.status}）`);
+    if (!response.ok) throw Object.assign(new Error(data?.error || `请求失败（HTTP ${response.status}）`), {status:response.status});
     if (!data) throw new Error('服务响应不完整，请重试。');
     return data;
   }
@@ -384,7 +384,7 @@
         for (const event of match.openingExamples) {
           if (!Number.isFinite(event.demoSeconds)) continue;
           const link = node('a', `回放第 ${event.round} 回合首杀 ↗`);
-          link.href = `/?demo=${encodeURIComponent(match.demoId)}&t=${Math.max(0, event.demoSeconds).toFixed(2)}`;
+          link.href = `./?demo=${encodeURIComponent(match.demoId)}&t=${Math.max(0, event.demoSeconds).toFixed(2)}`;
           link.target = '_blank';
           link.rel = 'noopener';
           examples.append(link);
@@ -423,7 +423,9 @@
     evidenceRequest = request;
     message('evidence-status', '正在读取本地统计…');
     try {
-      const report = await api('/api/insights/evidence', scope(), request.signal);
+      const report = window.ReplayHosted
+        ? await window.HostedInsights.evidence(scope(), request.signal, api, window.ReplayOfflineStore, matches)
+        : await api('/api/insights/evidence', scope(), request.signal);
       if (request !== evidenceRequest) return;
       if (!focus.value) populateSubjects(report);
       evidence = report;
@@ -445,7 +447,7 @@
     message('library-message', '正在读取录像库…');
     try {
       const data = await api('/api/library/demos');
-      matches = (data.demos || []).filter(item => item.status === 'ready');
+      matches = (data.demos || []).filter(item => item.status === 'ready' || (window.ReplayHosted && item.available && !item.id.startsWith('local-')));
       const wanted = initial && new URLSearchParams(location.search).get('demo');
       const usable = new Set(matches.map(match => match.id));
       let changed = false;
@@ -605,7 +607,10 @@
       const chartContext = window.InsightsCharts.describe?.(el('local-charts'));
       if (chartContext) payload.chartContext = chartContext;
       if (el('image-output').checked && !el('image-output-option').hidden) payload.imageOutput = true;
-      const result = await api('/api/insights/ask', payload, request.signal);
+      if (window.ReplayHosted && payload.useSavedKey) payload.apiKey = await window.HostedInsights.credential(keyTarget(), 'read');
+      const result = window.ReplayHosted
+        ? await window.HostedInsights.ask(payload, evidence, request.signal, window.fetch.bind(window))
+        : await api('/api/insights/ask', payload, request.signal);
       if (answerRequest !== request) return;
       const answer = typeof result.answer === 'string' ? result.answer.trim() : '';
       const imageCount = renderModelImages(result.images);
@@ -630,6 +635,10 @@
     }
   }
 
+  if (window.ReplayHosted) {
+    el('mcp-connection').hidden = true;
+    document.addEventListener('library-directory-change', () => loadLibrary(false));
+  }
   el('reload-library').addEventListener('click', () => loadLibrary(false));
   el('use-sample').addEventListener('click', () => {
     const add = !selected.has('sample');

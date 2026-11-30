@@ -33,18 +33,6 @@ func sourceKey(s librarySource) string {
 	return strings.ToLower(filepath.Clean(s.Source)) + "\x00" + s.Member
 }
 
-func safeArchiveMember(name string) bool {
-	if name == "" || strings.ContainsAny(name, "\\:\x00") || strings.HasPrefix(name, "/") || path.Clean(name) != name {
-		return false
-	}
-	for _, part := range strings.Split(name, "/") {
-		if part == "" || part == "." || part == ".." {
-			return false
-		}
-	}
-	return strings.EqualFold(path.Ext(name), ".dem")
-}
-
 func validLibrarySource(dir string, s librarySource) bool {
 	if !containedFile(dir, s.Source) || !validSessionID(s.JobID) || !validSessionHash(s.ContentSHA256) || s.SourceSize <= 0 || s.MemberSize <= 0 || s.MemberSize > maxUploadBytes {
 		return false

@@ -21,7 +21,8 @@
     return maps.get(name);
   }
   function background(path) {
-    if (!path || !/^\/maps\/[\w.-]+\.png$/.test(path)) return Promise.resolve(null);
+    const base = (window.ReplayHostedBase || '/').replace(/\/$/, '');
+    if (typeof path !== 'string' || !path.startsWith(base + '/maps/') || !/^[\w.-]+\.png$/.test(path.slice(base.length + 6))) return Promise.resolve(null);
     if (!images.has(path)) images.set(path, new Promise(resolve => {
       const image = new Image();
       image.onload = () => resolve(image);
@@ -192,7 +193,7 @@
     if (!groups.length) { statChart(container, report); return; }
     const controls = element('div', null, 'spatial-controls'); container.append(controls);
     const fields = {};
-    for (const [key, text] of Object.entries({map:'地图', team:'战队', side:'阵营', phase:'回合阶段', metric:'图层', floor:'楼层'})) {
+    for (const [key, text] of Object.entries({map:'地图', team:'战队', side:'阵营', phase:'回合阶段', source:'录像范围', metric:'图层', floor:'楼层'})) {
       const labelNode = element('label', text), select = element('select');
       select.id = 'spatial-' + key; labelNode.append(select); controls.append(labelNode); fields[key] = select;
       select.addEventListener('change', update);
@@ -217,7 +218,10 @@
       setChoices('side',[...new Set(byTeam.map(g => g.side))].sort((a,b) => b-a).map(s => [s,s === 3 ? 'CT' : 'T']));
       const bySide = byTeam.filter(g => String(g.side) === fields.side.value);
       setChoices('phase',[...phases].filter(([p]) => bySide.some(g => g.phase === p)));
-      const group = bySide.find(g => g.phase === fields.phase.value);
+      const candidates = bySide.filter(g => g.phase === fields.phase.value);
+      setChoices('source', candidates.map((g, i) => [g.scopeKey || String(i), g.scopeLabel || '选中比赛']));
+      fields.source.parentElement.hidden = candidates.length <= 1;
+      const group = candidates.find((g,i) => (g.scopeKey || String(i)) === fields.source.value);
       if (!group) return;
       const layers = metrics.map((m,i) => [i,m[0]]);
       if (group.openingAt15?.cells?.length) layers.unshift(['at15','第 15 秒站位']);
@@ -236,7 +240,7 @@
         layer === 'moves' ? ['换位','次',3,'#ffca78'] : metrics[Number(layer)];
       draw(plot,{group,map,image,metric,snapshot:layer === 'at15',
         floor:fields.floor.value,player:player?.name || scope.playerId,synthetic:report.synthetic,
-        cellSize:spatial.cellSize,landmarks:spatial.landmarks,moves:fields.metric.value === 'moves'});
+        cellSize:spatial.cellSize,landmarks:(spatial.landmarks || []).filter(l => !l.scopeKey || l.scopeKey === group.scopeKey),moves:fields.metric.value === 'moves'});
     }
     void update();
   }

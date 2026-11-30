@@ -1,0 +1,88 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
+
+const assets = path.resolve(__dirname, '../web');
+const fixture = process.env.CS2_OFFLINE_TEST_DEMO;
+
+// Run the actual WASM and worker under Node with a range-readable disk File.
+// Like a browser File, copying the whole source into Go memory is unnecessary.
+test('offline worker parses a local recording using only same-directory runtime assets', { skip: !fixture }, async () => {
+  const fd = fs.openSync(fixture, 'r');
+  try {
+    class DiskFile extends Blob {
+      size = fs.fstatSync(fd).size;
+      name = path.basename(fixture);
+      slice(start, end) { return { start, end: Math.min(end, this.size) }; }
+    }
+    class FileReaderSync {
+      readAsArrayBuffer({ start, end, memory }) {
+        if (memory) return memory.slice(start, end).buffer;
+        const bytes = new Uint8Array(end - start);
+        assert.equal(fs.readSync(fd, bytes, 0, bytes.length, start), bytes.length);
+        return bytes.buffer;
+      }
+    }
+    let result;
+    const fetches = [];
+    const sandbox = {
+      URL, Blob, Response, crypto: webcrypto, Date, performance, WebAssembly, Uint8Array, ArrayBuffer, console,
+      FileReaderSync, TextDecoder, TextEncoder, setTimeout, clearTimeout,
+      location: { href: 'https://fixture.invalid/viewer/offline-worker.js' },
+      fetch(url) {
+        fetches.push(url.href);
+        assert.equal(url.href, 'https://fixture.invalid/viewer/offline-parser.wasm');
+        return new Response(fs.readFileSync(path.join(assets, 'offline-parser.wasm')));
+      },
+      importScripts(url) {
+        assert.equal(url, 'https://fixture.invalid/viewer/offline-go.js');
+        vm.runInContext(fs.readFileSync(path.join(assets, 'offline-go.js'), 'utf8'), context);
+      },
+      postMessage(message) { if (message.type !== 'progress') result = message; },
+    };
+    sandbox.self = sandbox;
+    const context = vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(assets, 'offline-worker.js'), 'utf8'), context);
+    const file = new DiskFile();
+    let member;
+    if (/\.zip$/i.test(fixture)) {
+      await sandbox.onmessage({ data: { type: 'list', file } });
+      assert.equal(result.type, 'list', result.error);
+      member = result.members[0].name;
+    }
+    await sandbox.onmessage({ data: { type: 'parse', file, id: 'offline-fixture', member, encoding: 'json-bytes' } });
+    assert.equal(result.type, 'result', result.error);
+    const replay = JSON.parse(new TextDecoder().decode(result.replay));
+    const analysis = JSON.parse(new TextDecoder().decode(result.analysis));
+    const stats = JSON.parse(new TextDecoder().decode(result.statistics));
+    assert.ok(replay.frames.length > 0);
+    assert.ok(replay.rounds.length > 0);
+    assert.equal(replay.id, 'offline-fixture');
+    assert.equal(analysis.id, replay.id);
+    assert.equal(stats.id, replay.id);
+    assert.equal(stats.map, replay.map);
+    assert.equal(result.map, replay.map);
+    assert.equal(analysis.roundCount, stats.rounds.length);
+    assert.ok(analysis.series.length);
+    const replayBytes = result.replay;
+    class ReplayCache extends Blob {
+      size = replayBytes.length;
+      slice(start, end) { return { start, end: Math.min(end, this.size), memory: replayBytes }; }
+    }
+    const team = stats.teams[0];
+    assert.ok(team);
+    await sandbox.onmessage({ data: { type: 'evidence', id: replay.id, team: team.teamKey, file: new ReplayCache() } });
+    assert.equal(result.type, 'evidence', result.error);
+    assert.equal(result.match.demoId, replay.id);
+    assert.equal(result.match.teams.length, 1);
+    assert.equal(result.match.teams[0].id, team.teamKey);
+    assert.ok(result.spatial);
+    assert.deepEqual(fetches, ['https://fixture.invalid/viewer/offline-parser.wasm']);
+    console.log(`Offline fixture: ${file.size} bytes, ${replay.map}, ${stats.rounds.length} rounds, ${replay.frames.length} frames.`);
+  } finally {
+    fs.closeSync(fd);
+  }
+});

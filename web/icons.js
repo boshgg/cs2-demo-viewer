@@ -73,7 +73,7 @@
     const image = new Image();
     image.onload = () => { images.set(iconKey, image); resolve(); };
     image.onerror = () => { failures.push(iconKey); resolve(); };
-    image.src = `/icons/${file}.svg`;
+    image.src = `./icons/${file}.svg`;
   }))).then(() => {
     window.dispatchEvent(new Event('replay-icons-ready'));
     return { loaded: images.size, failed: failures.slice() };
@@ -114,10 +114,10 @@
     image.style.flexShrink = '0';
     image.width = options.width ?? (isUtility(iconKey) ? 16 : 42);
     image.height = options.height ?? 20;
-    image.src = `/icons/${definitions[iconKey][0]}.svg`;
+    image.src = `./icons/${definitions[iconKey][0]}.svg`;
     if (options.decorative) image.setAttribute('aria-hidden', 'true');
     image.addEventListener('error', () => {
-      if (!image.src.endsWith('/icons/unknown.svg')) image.src = '/icons/unknown.svg';
+      if (!image.src.endsWith('/icons/unknown.svg')) image.src = './icons/unknown.svg';
     }, { once: true });
     if (!white(options.color)) {
       ready.then(() => {

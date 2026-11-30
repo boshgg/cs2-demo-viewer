@@ -55,6 +55,7 @@ type job struct {
 }
 
 type app struct {
+	hosted                  *hostedSite
 	root                    string
 	assets                  fs.FS
 	mu                      sync.Mutex
@@ -131,6 +132,43 @@ func apiError(w http.ResponseWriter, status int, message string) {
 
 func (a *app) handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /offline-assets.json", func(w http.ResponseWriter, r *http.Request) {
+		if a.hosted == nil {
+			http.NotFound(w, r)
+			return
+		}
+		paths := []string{"./", "hosted-config.js"}
+		err := fs.WalkDir(a.assets, ".", func(name string, entry fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if entry.IsDir() {
+				return nil
+			}
+			switch filepath.Ext(name) {
+			case ".html", ".js", ".css", ".wasm", ".png", ".svg", ".webp", ".json":
+				paths = append(paths, name)
+			}
+			return nil
+		})
+		if err != nil {
+			apiError(w, 500, "无法读取离线查看器资源")
+			return
+		}
+		jsonResponse(w, 200, paths)
+	})
+	mux.HandleFunc("GET /hosted-config.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		base := "/"
+		if a.hosted != nil {
+			base = a.hosted.base
+		}
+		fmt.Fprintf(w, "window.ReplayHosted=%t;window.ReplayHostedBase=%q;", a.hosted != nil, base)
+		if a.hosted != nil {
+			fmt.Fprintf(w, "if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register(%q).catch(()=>{}));", base+"offline-shell.js?v="+appVersion)
+		}
+	})
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, 200, map[string]any{"app": "cs2-local-viewer", "version": appVersion, "parser": parserVersion})
 	})
@@ -171,6 +209,17 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-cache")
+		if a.hosted != nil && strings.HasSuffix(path, ".html") {
+			page, err := fs.ReadFile(a.assets, path)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			prefix := a.hosted.base
+			_, _ = io.WriteString(w, strings.NewReplacer(`href="/`, `href="`+prefix, `src="/`, `src="`+prefix).Replace(string(page)))
+			return
+		}
 		files.ServeHTTP(w, r)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -182,6 +231,10 @@ func (a *app) handler() http.Handler {
 			imageSources += " https:"
 		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src "+imageSources+"; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'")
+		if a.hosted != nil {
+			a.hosted.serve(mux, w, r)
+			return
+		}
 		// Accept only direct loopback requests, including when a hostile DNS name resolves here.
 		host := r.Host
 		if h := strings.LastIndex(host, ":"); h >= 0 {
@@ -566,6 +619,18 @@ func (a *app) mapInfo(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		apiError(w, 404, "此地图暂无雷达图，将使用坐标网格")
 		return
+	}
+	if a.hosted != nil {
+		var fields map[string]any
+		if json.Unmarshal(m, &fields) == nil {
+			for _, key := range []string{"radar", "lowerRadar"} {
+				if v, ok := fields[key].(string); ok && strings.HasPrefix(v, "/maps/") {
+					fields[key] = a.hosted.base + strings.TrimPrefix(v, "/")
+				}
+			}
+			jsonResponse(w, 200, fields)
+			return
+		}
 	}
 	jsonResponse(w, 200, m)
 }

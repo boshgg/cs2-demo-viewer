@@ -4,6 +4,14 @@
 
 ![密集站位与装备标签预览](docs/viewer-v3.1-preview.jpg)
 
+## 个人网站网页版
+
+打开 [boshgg.com 的 Demo 复盘](https://boshgg.com/viewer/)。选择「导入本地离线 Demo」或「导入本地文件夹」后，在本页等待浏览器解析完成。结果保存在该设备、该浏览器的 IndexedDB，清除站点数据会移除缓存。首次加载需联网，以便下载网页、地图和本机解析器。
+
+登录个人站管理员账号后，录像库也会列出服务器录像。可在地图分析、跨 Demo 数据分析和 AI 复盘中同时勾选两种来源。服务器仅返回所选录像的回放和统计数据。点击发送 AI 复盘时，浏览器会将选中的统计证据、问题和附图发往自己配置的模型接口，该服务需要允许浏览器跨域访问。
+
+服务器管理员将线上录像放入专用目录 `/srv/boshgg-viewer/demos/`，可使用子目录，支持 `.dem` 和 `.zip`。查看器启动时扫描，此后每两分钟检查一次，选择录像后才解析。Linux 部署先运行 `go run ./tools/buildoffline`，再运行 `go build -o cs2-viewer .`，使用 `deploy/hosted/` 下的服务和反向代理配置。网页版与 Windows 版各自管理录像库。
+
 ## 启动
 
 **直接使用 Windows x64 便携版：** 从 [Releases](https://github.com/boshgg/cs2-demo-viewer/releases/latest) 下载 `windows-amd64.zip`，完整解压后双击 **`Start Viewer.cmd`**，无需安装 Go 或 Node.js。GitHub 自动生成的 `Source code` 压缩包是源码，不包含可执行文件。

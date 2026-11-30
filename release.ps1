@@ -1,4 +1,4 @@
-param([string]$Version = '4.5.0')
+param([string]$Version = '4.6.0')
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use a numeric semantic version, for example 4.0.0.' }
@@ -10,6 +10,8 @@ if ($LASTEXITCODE -ne 0) { throw 'A committed Git checkout is required.' }
 $changes = & git status --porcelain --untracked-files=normal
 if ($changes) { throw 'Commit source changes before producing a release.' }
 $packageName = "cs2-demo-viewer-v$Version-windows-amd64"
+& $goExecutable run ./tools/buildoffline
+if ($LASTEXITCODE -ne 0) { throw 'Offline browser parser build failed.' }
 $outputDirectory = Join-Path $PSScriptRoot 'dist'
 $stageDirectory = Join-Path $outputDirectory ("stage-" + [Guid]::NewGuid().ToString('N'))
 $packageDirectory = Join-Path $stageDirectory $packageName

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -42,7 +43,14 @@ func main() {
 	defaultDemoDir, defaultDataDir := installationDirectories(executable)
 	demoDir := flag.String("demo-dir", "", "Override the saved directory scanned for local .dem files")
 	dataDir := flag.String("data-dir", defaultDataDir, "Persistent parsed demo library directory")
+	hostedOrigin := flag.String("hosted-origin", "", "Public HTTPS origin behind a trusted reverse proxy (enables restricted hosted mode)")
+	basePath := flag.String("base-path", "/", "Public URL path of the hosted viewer, including trailing slash")
+	sessionURL := flag.String("site-session-url", "", "Loopback owner-session verification endpoint for the online library")
 	flag.Parse()
+	hosted, err := newHostedSite(*hostedOrigin, *basePath, *sessionURL)
+	if err != nil {
+		log.Fatal(err)
+	}
 	if *mcp {
 		if err := runViewerMCP(*viewerURL); err != nil {
 			log.Fatal(err)
@@ -52,7 +60,14 @@ func main() {
 	if *port < 1 || *port > 65535 {
 		log.Fatal("invalid port")
 	}
-	listener, url, err := listenForViewer(*port)
+	var listener net.Listener
+	var url string
+	if hosted != nil {
+		listener, err = net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
+		url = fmt.Sprintf("http://127.0.0.1:%d", *port)
+	} else {
+		listener, url, err = listenForViewer(*port)
+	}
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -76,7 +91,7 @@ func main() {
 		_ = listener.Close()
 		// An earlier port may have become free since this viewer started on a
 		// fallback port. Recover that instance before reporting the library lock.
-		if errors.Is(err, errLibraryLocked) {
+		if hosted == nil && errors.Is(err, errLibraryLocked) {
 			if runningURL := findRunningViewer(*port); runningURL != "" {
 				fmt.Printf("CS2 Replay v%s already running: %s\n", appVersion, runningURL)
 				if *open {
@@ -87,6 +102,7 @@ func main() {
 		}
 		log.Fatalf("Cannot open local library: %v", err)
 	}
+	a.hosted = hosted
 	defer a.close()
 	if *restore != "" {
 		if err := a.restoreSession(*restore); err != nil {
@@ -102,6 +118,22 @@ func main() {
 		log.Fatal(err)
 	}
 	a.startLibraryScan()
+	if hosted != nil {
+		a.wg.Add(1)
+		go func() {
+			defer a.wg.Done()
+			ticker := time.NewTicker(2 * time.Minute)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-a.ctx.Done():
+					return
+				case <-ticker.C:
+					a.startLibraryScan()
+				}
+			}
+		}()
+	}
 	server := &http.Server{Handler: a.handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 1 << 20}
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, os.Interrupt)

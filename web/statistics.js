@@ -125,7 +125,7 @@
     const equipmentLabels = { pistol: '手枪', smg: '冲锋枪', rifle: '长枪', sniper: '狙击枪', shotgun: '霰弹枪', machinegun: '机枪', machine_gun: '机枪', unknown: '未知', smoke: '烟雾弹', smokegrenade: '烟雾弹', flash: '闪光弹', flashbang: '闪光弹', he: '高爆手雷', hegrenade: '高爆手雷', molotov: '燃烧瓶', incendiary: '燃烧弹', incgrenade: '燃烧弹', decoy: '诱饵弹' };
     function setError(text) { $('stats-error').hidden = !text; $('stats-error').textContent = text || ''; }
     function filter() { return Object.fromEntries(['team', 'player', 'side', 'half', 'round'].map(key => [key, $(`stats-${key}`).value === 'all' ? '' : $(`stats-${key}`).value])); }
-    function replayLink(time) { const url = new URL('/', win.location.href); url.searchParams.set('demo', state.selected); if (isNumber(time)) url.searchParams.set('t', String(Math.max(0, time))); return `${url.pathname}${url.search}`; }
+    function replayLink(time) { const url = new URL('./', win.location.href); url.searchParams.set('demo', state.selected); if (isNumber(time)) url.searchParams.set('t', String(Math.max(0, time))); return `${url.pathname}${url.search}`; }
     function option(select, value, label) { const item = make('option', label); item.value = String(value); select.append(item); }
     function emptyRow(body, columns, text = '当前筛选没有记录。') { const row = make('tr'), cell = make('td', text, 'empty-row'); cell.colSpan = columns; row.append(cell); body.append(row); }
     function cell(row, text, className) { const td = make('td', text, className); row.append(td); return td; }

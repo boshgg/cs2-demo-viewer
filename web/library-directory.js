@@ -1,6 +1,7 @@
 'use strict';
 
 (() => {
+  if (typeof window !== 'undefined' && window.ReplayHosted) return;
   // Each page reloads its own view from the viewer after a switch, including
   // switches made in another tab. The message contains no filesystem paths.
   const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('cs2-library-directory') : null;

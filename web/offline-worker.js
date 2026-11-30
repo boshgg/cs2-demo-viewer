@@ -1,0 +1,80 @@
+'use strict';
+
+let parser;
+let busy = false;
+
+async function loadParser() {
+  if (typeof self.parseBrowserDemo === 'function') return self.parseBrowserDemo;
+  importScripts(new URL('offline-go.js', self.location.href).href);
+  const go = new Go();
+  const response = await fetch(new URL('offline-parser.wasm', self.location.href));
+  if (!response.ok) throw new Error('无法载入离线解析器，请重新打开 Viewer 后重试。');
+  const source = response.headers.get('content-type')?.split(';')[0] === 'application/wasm' && WebAssembly.instantiateStreaming
+    ? await WebAssembly.instantiateStreaming(response, go.importObject)
+    : await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
+  // go.run installs the entry point synchronously; main then waits for requests.
+  const runtime = go.run(source.instance);
+  runtime.catch(() => { parser = null; });
+  if (typeof self.parseBrowserDemo !== 'function') throw new Error('初始化离线解析器失败。');
+  return self.parseBrowserDemo;
+}
+
+function chunkReader(file) {
+  const reader = new FileReaderSync();
+  const readAhead = 512 * 1024;
+  let start = -1, bytes = new Uint8Array();
+  return (offset, length) => {
+    const end = Math.min(file.size, offset + length);
+    if (start < 0 || offset < start || end > start + bytes.length) {
+      start = offset;
+      bytes = new Uint8Array(reader.readAsArrayBuffer(file.slice(offset, Math.max(offset + readAhead, end))));
+    }
+    return bytes.subarray(offset - start, end - start);
+  };
+}
+
+self.onmessage = async ({ data }) => {
+  if (busy) {
+    self.postMessage({ type: 'error', id: data?.id, error: '另一个录像正在解析。' });
+    return;
+  }
+  busy = true;
+  try {
+    const { type, file, id, member } = data;
+    if (!(file instanceof Blob) || !['list', 'parse', 'evidence'].includes(type)) throw new Error('无效的离线录像请求。');
+    const name = data.name || file.name || '';
+    const archive = /\.zip$/i.test(file.name || name);
+    if (type === 'list' && !archive) throw new Error('请选择含有 Demo 的 ZIP 文件。');
+    if (type !== 'list' && (typeof id !== 'string' || !id)) throw new Error('缺少录像 ID。');
+    const parse = await (parser ??= loadParser());
+    const fields = {};
+    const metadata = {};
+    const jsonBytes = data.encoding === 'json-bytes' && type === 'parse';
+    const decoder = new TextDecoder();
+    let lastProgress = -1;
+    const error = parse({
+      archive, list: type === 'list', evidence: type === 'evidence', id: id || '', member: member || '', name,
+      team: data.team || '', playerId: data.playerId || '',
+      size: file.size, read: chunkReader(file),
+      send(key, bytes) { fields[key] = jsonBytes ? bytes : JSON.parse(decoder.decode(bytes)); },
+      metadata(name, map) { metadata.name = name; metadata.map = map; },
+      progress(value) {
+        const percent = Math.min(100, Math.floor(value * 100));
+        if (percent > lastProgress) {
+          lastProgress = percent;
+          self.postMessage({ type: 'progress', id, progress: percent / 100 });
+        }
+      },
+    });
+    if (error) throw new Error(error);
+    if (type === 'list') self.postMessage({ type, members: fields.members });
+    else if (type === 'evidence') self.postMessage({ type, id, ...fields });
+    else self.postMessage({ type: 'result', id, ...metadata, ...fields },
+      jsonBytes ? Object.values(fields).map(bytes => bytes.buffer) : []);
+  } catch (error) {
+    if (typeof self.parseBrowserDemo !== 'function') parser = null;
+    self.postMessage({ type: 'error', id: data?.id, error: error.message || String(error) });
+  } finally {
+    busy = false;
+  }
+};

@@ -1,0 +1,167 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
+const createSources = require('../web/hosted-sources.js');
+const source = fs.readFileSync(path.join(__dirname, '../web/offline-store.js'), 'utf8');
+const tick = () => new Promise(resolve => setImmediate(resolve));
+
+// Model just the store calls used here, including transaction rollback. The
+// same tests can run against fake-indexeddb using CS2_TEST_INDEXEDDB_MODULE.
+function indexFactory() {
+  if (process.env.CS2_TEST_INDEXEDDB_MODULE) return new (require(process.env.CS2_TEST_INDEXEDDB_MODULE).IDBFactory)();
+  const stores = new Map();
+  let queue = Promise.resolve();
+  const db = {
+    createObjectStore(name) { stores.set(name, new Map()); },
+    transaction(names) {
+      const actions = [];
+      let aborted = false;
+      const tx = {
+        abort() { aborted = true; },
+        objectStore(name) {
+          assert.ok(names.includes(name));
+          const request = fn => {
+            const req = {};
+            actions.push(tables => { req.result = fn(tables.get(name)); req.onsuccess?.(); });
+            return req;
+          };
+          return {
+            put: (value, key) => request(table => table.set(key, structuredClone(value))),
+            delete: key => request(table => table.delete(key)),
+            get: key => request(table => structuredClone(table.get(key))),
+            getAll: () => request(table => [...table.values()].map(value => structuredClone(value))),
+          };
+        },
+      };
+      queue = queue.then(async () => {
+        await tick();
+        if (aborted) return tx.onabort();
+        const tables = new Map(names.map(name => [name, new Map(stores.get(name))]));
+        for (const run of actions) run(tables);
+        for (const [name, table] of tables) stores.set(name, table);
+        tx.oncomplete();
+      });
+      return tx;
+    },
+  };
+  return { open() {
+    const req = {result:db};
+    setImmediate(() => { if (!stores.size) req.onupgradeneeded(); req.onsuccess(); });
+    return req;
+  } };
+}
+
+function load(indexedDB, options = {}) {
+  const messages = [], network = [];
+  const root = {ReplayHosted:true};
+  class Worker {
+    constructor(url) { assert.equal(url.href, 'https://fixture.invalid/viewer/offline-worker.js'); }
+    terminate() { this.closed = true; }
+    postMessage(req) {
+      messages.push(req);
+      const send = data => setImmediate(() => { if (!this.closed) this.onmessage({data}); });
+      if (req.type === 'list') return send({type:'list', members:[{name:'Ancient/first.dem'}, {name:'Cache/second.dem'}]});
+      if (req.type === 'evidence') {
+        assert.equal(req.file.type,'application/json');
+        return send({type:'evidence',id:req.id,match:{team:req.team},spatial:{}});
+      }
+      const result = {type:'result',id:req.id,map:'de_ancient'};
+      for (const key of ['replay','analysis','statistics']) {
+        if (options.omit === key) continue;
+        result[key] = new TextEncoder().encode(JSON.stringify({id:req.id,kind:key,map:result.map}));
+      }
+      send(result);
+    }
+  }
+  vm.runInNewContext(source, {
+    window:root, indexedDB, Worker, URL, Blob, Uint8Array, ArrayBuffer, Response, TextEncoder,
+    AbortController, DOMException, crypto:webcrypto, location:{origin:'https://fixture.invalid'},
+    document:{currentScript:{src:'https://fixture.invalid/viewer/offline-store.js'}},
+  });
+  const online = async (url, opts) => {
+    network.push([url,opts]);
+    assert.equal(url,'/api/library/demos');
+    assert.equal(opts.body,undefined);
+    return Response.json({demos:[{id:'server-id',name:'online.dem'}]});
+  };
+  const api = createSources(online,root.ReplayOfflineStore);
+  return {...api, store:root.ReplayOfflineStore,messages,network};
+}
+
+async function upload(page, file) {
+  const form = new FormData();
+  form.set('demo', file);
+  const res = await page.fetch('/api/demos?mode=analysis', {method:'POST',body:form});
+  assert.equal(res.status,202);
+  return res.json();
+}
+
+async function waitReady(page, id, expected = 'ready') {
+  for (let n = 0; n < 100; n++) {
+    const row = await (await page.fetch('/api/demos/' + id + '/status')).json();
+    if (['ready','error'].includes(row.status)) {
+      assert.equal(row.status,expected,row.error);
+      return row;
+    }
+    await tick();
+  }
+  assert.fail('The offline queue did not settle.');
+}
+
+test('offline import survives refresh with all three reports, and combined catalogs namespace both sources', async () => {
+  const db = indexFactory(), page = load(db);
+  const file = new File(['non-network demo bytes'], 'team.dem');
+  const {id} = await upload(page,file);
+  assert.match(id,/^local-[\da-f]{24}$/);
+  assert.equal((await waitReady(page,id)).map,'de_ancient');
+  assert.equal(page.network.length,0);
+  assert.equal(page.messages[0].file.name,file.name);
+  assert.equal(page.messages[0].encoding,'json-bytes');
+
+  const refresh = load(db);
+  for (const key of ['replay','analysis','statistics']) {
+    const tail = key === 'replay' ? '' : '/' + key;
+    const res = await refresh.fetch('/api/demos/'+id+tail);
+    assert.deepEqual(await res.json(),{id,kind:key,map:'de_ancient'});
+  }
+  assert.equal((await refresh.store.evidence(id,{team:'team-id'})).match.team,'team-id');
+  assert.equal((await upload(refresh,file)).shared,true);
+  assert.ok(refresh.messages.every(m=>m.type === 'evidence'));
+  assert.equal(refresh.network.length,0);
+  const { demos } = await (await refresh.fetch('/api/library/demos')).json();
+  assert.deepEqual(demos.map(d=>d.sourceType),['online','offline']);
+  assert.equal(demos[1].sources[0].path,'本地离线/team.dem');
+  assert.equal(demos[1].analysis,true);
+  assert.equal(refresh.network.length,1);
+});
+
+test('missing statistics aborts the entire indexed transaction; a subsequent import retries cleanly', async () => {
+  const db = indexFactory(), bad = load(db,{omit:'statistics'});
+  const file = new File(['same file'], 'retry.dem');
+  const {id} = await upload(bad,file);
+  await waitReady(bad,id,'error');
+  const fresh = load(db);
+  assert.equal((await fresh.store.catalog()).demos.length,0);
+  await assert.rejects(fresh.store.evidence(id), /没有此录像的回放缓存/);
+  for (const tail of ['', '/analysis','/statistics']) assert.equal((await fresh.fetch('/api/demos/'+id+tail)).status,404);
+  assert.equal((await upload(fresh,file)).shared,false);
+  await waitReady(fresh,id);
+  assert.equal((await fresh.fetch('/api/library/demos/'+id,{method:'DELETE'})).status,204);
+  assert.equal((await load(db).store.catalog()).demos.length,0);
+  assert.equal(fresh.network.length,0);
+});
+
+test('a ZIP imports every member with a stable separate offline ID and source path', async () => {
+  const page = load(indexFactory()), file = new File(['two compressed demos'], 'series.zip');
+  const {ids} = await upload(page,file);
+  assert.equal(new Set(ids).size,2);
+  for (const id of ids) await waitReady(page,id);
+  const list = await page.store.catalog();
+  assert.deepEqual(Array.from(list.demos,row=>row.sources[0].member).sort(), ['Ancient/first.dem','Cache/second.dem']);
+  assert.equal((await upload(page,file)).shared,true);
+  assert.equal(page.messages.filter(m=>m.type==='parse').length,2);
+  assert.equal(page.network.length,0);
+});
