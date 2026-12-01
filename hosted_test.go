@@ -62,6 +62,9 @@ func TestHostedSiteSeparatesPublicAssetsPrivateCatalogAndLocalControls(t *testin
 	if res := do("GET", "/offline-assets.json", ""); res.Code != 200 || !strings.Contains(res.Body.String(), "offline-worker.js") || strings.Contains(res.Body.String(), "/api/demos") {
 		t.Fatal("offline manifest")
 	}
+	if res := do("GET", "/offline-shell.js?v=4.6.0", ""); res.Code != 200 || !strings.Contains(res.Body.String(), `const viewerRelease = "`+appVersion+`"`) {
+		t.Fatal("previous worker URL does not install the current release")
+	}
 	for _, bad := range []string{"https://example.com/auth", "http://example.com/", "http://127.0.0.1.example.com/"} {
 		if _, err := newHostedSite("https://boshgg.com", "/viewer/", bad); err == nil {
 			t.Fatal(bad)

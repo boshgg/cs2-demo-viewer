@@ -166,8 +166,21 @@ func (a *app) handler() http.Handler {
 		}
 		fmt.Fprintf(w, "window.ReplayHosted=%t;window.ReplayHostedBase=%q;", a.hosted != nil, base)
 		if a.hosted != nil {
-			fmt.Fprintf(w, "if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register(%q).catch(()=>{}));", base+"offline-shell.js?v="+appVersion)
+			fmt.Fprintf(w, "if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register(%q,{updateViaCache:'none'}).catch(()=>{}));", base+"offline-shell.js")
 		}
+	})
+	// Previously installed workers can still be registered with an old ?v= URL.
+	// Serve the deployed version through those URLs to let the browser migrate.
+	mux.HandleFunc("GET /offline-shell.js", func(w http.ResponseWriter, r *http.Request) {
+		script, err := fs.ReadFile(a.assets, "offline-shell.js")
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		fmt.Fprintf(w, "const viewerRelease = %q;\n", appVersion)
+		_, _ = w.Write(script)
 	})
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, 200, map[string]any{"app": "cs2-local-viewer", "version": appVersion, "parser": parserVersion})
@@ -220,6 +233,9 @@ func (a *app) handler() http.Handler {
 			_, _ = io.WriteString(w, strings.NewReplacer(`href="/`, `href="`+prefix, `src="/`, `src="`+prefix).Replace(string(page)))
 			return
 		}
+		// Embedded files have no modification time. A version validator avoids
+		// transferring the WASM parser again for each local recording.
+		w.Header().Set("ETag", strconv.Quote(appVersion))
 		files.ServeHTTP(w, r)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

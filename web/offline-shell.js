@@ -1,7 +1,7 @@
 // Cache only the viewer's application assets. Private online responses and model requests bypass this worker.
 const scope = self.registration.scope;
 const namespace = 'cs2-viewer-shell-' + new URL(scope).pathname + '-';
-const current = namespace + new URL(self.location.href).searchParams.get('v');
+const current = namespace + viewerRelease;
 self.addEventListener('install', event => event.waitUntil((async () => {
   const res = await fetch(new URL('offline-assets.json',scope),{cache:'no-store'});
   if (!res.ok) throw new Error('Offline asset list unavailable');
@@ -32,8 +32,22 @@ self.addEventListener('fetch', event => {
   }
   // Only paths from the install manifest can be served from cache.
   event.respondWith((async () => {
-    const cache=await caches.open(current);
     const url = new URL(event.request.url); url.search='';
+    // Revalidate application code while online even if installation of the
+    // next offline bundle is still in progress. Keep the installed bundle for
+    // disconnected sessions. Immutable radar artwork can stay cache-first.
+    if (!path.startsWith('maps/') && !path.startsWith('icons/')) {
+      try {
+        const live = await fetch(event.request, {cache:'no-cache'});
+        if (live.ok || live.status < 500) return live;
+        return await caches.match(url.href, {cacheName:current}) || live;
+      } catch (error) {
+        const saved = await caches.match(url.href, {cacheName:current});
+        if (saved) return saved;
+        throw error;
+      }
+    }
+    const cache=await caches.open(current);
     return await cache.match(url.href) || fetch(event.request);
   })());
 });
