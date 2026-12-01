@@ -51,6 +51,8 @@ async function page(datasets = [dataset('one')], pageOptions = {}) {
     append(...children) { this.children.push(...children); }
     prepend(...children) { this.children.unshift(...children); }
     replaceChildren(...children) { this.children = children; }
+    add(child) { this.append(child); }
+    get valueAsNumber() { return this.value === '' ? NaN : Number(this.value); }
     get childElementCount() { return this.children.length; }
     get selectedOptions() { return this.children.filter(child => child.value === this.value); }
     setAttribute(name, value) { this[name] = value; }
@@ -169,6 +171,7 @@ async function page(datasets = [dataset('one')], pageOptions = {}) {
         return response({ status: demo.parseError ? 'error' : 'ready', progress: 1, error: demo.parseError || '', map: demo.map });
       }
     }
+    if (pageOptions.tactics && url.endsWith('/tactics')) return response(await pageOptions.tactics(url,JSON.parse(options.body)));
     if (url.startsWith('/api/maps/')) {
       const name = decodeURIComponent(url.slice('/api/maps/'.length));
       if (mapGates.has(name)) await mapGates.get(name);
@@ -211,6 +214,13 @@ async function page(datasets = [dataset('one')], pageOptions = {}) {
   if (pageOptions.heatCompare) {
     sandbox.window.ReplayHeatCompare = require('../web/heat-compare.js');
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/heat-compare-ui.js'),'utf8'),sandbox);
+  }
+  if (pageOptions.tactics) {
+    sandbox.sessionStorage=sandbox.localStorage;
+    sandbox.document.createDocumentFragment = () => create('fragment');
+    sandbox.requestAnimationFrame=()=>1; sandbox.cancelAnimationFrame=noop;
+    sandbox.location.assign=url=>{sandbox.location.href=url;};
+    for (const name of ['tactical-player','tactical']) vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/'+name+'.js'),'utf8'),sandbox,{filename:name+'.js'});
   }
   vm.runInNewContext(script, sandbox, { filename: 'analysis.js' });
   await settle();
@@ -257,6 +267,40 @@ test('capture A and B, switch metric and inspect matching raw records from both 
   assert.doesNotMatch(ui.get('compare-label-a').textContent,/整回合/);
   await ui.get('compare-clear').click();
   assert.match(ui.get('compare-label-b').textContent,/待选择/);
+});
+
+test('tactical selection, both replay modes and AI handoff share the same cross-demo hits', async () => {
+  const received=[];
+  const ui=await page([dataset('online'),dataset('local-copy')],{tactics(url,query){
+    received.push(query);
+    const id=url.split('/')[3];
+    return {id,names:['A'],eligible:4,unknown:1,hits:[{round:2,winner:id==='online'?3:2,entrants:2,freezeEnd:2,contact:9,anchor:9,start:4,end:19,frames:[{time:4,players:[[0,65,950,0,3,90]]}]}]};
+  }});
+  const get=id=>ui.get('tactic-'+id);
+  get('open').onclick();
+  assert.equal(get('dialog').open,true);
+  const pointer={isPrimary:true,button:0,pointerId:1};
+  get('radar').onpointerdown({...pointer,clientX:0,clientY:0});
+  get('radar').onpointerup({...pointer,clientX:400,clientY:300});
+  get('name').value='Cave';
+  get('save').onclick();
+  assert.equal(get('zones').value,'Cave');
+  get('team').value='team-a';
+  await get('search').onclick();
+  assert.equal(received.length,2);
+  assert.deepEqual(received[0].teamIds,['team-a']);
+  assert.equal(received[0].firstContact,true);
+  assert.equal(received[0].zone.minX,0);
+  assert.equal(received[0].zone.maxX,512);
+  assert.match(get('status').textContent,/2 \/ 8.*2 场.*1 \/ 2.*2 回合/);
+  await get('playlist').onclick();
+  assert.equal(get('screens').children.length,1);
+  await get('compare').onclick();
+  assert.equal(get('screens').children.length,2);
+  assert.equal(get('seek').min,'-5');
+  assert.equal(get('seek').max,'10');
+  get('ai').onclick();
+  assert.match(ui.href(),/insights\.html\?tactics=1/);
 });
 
 test('removing the last demo then changing color scale cannot resurrect its heatmap', async () => {

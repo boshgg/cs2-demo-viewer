@@ -100,7 +100,9 @@ func processBrowserFile(req js.Value) error {
 		return errors.New("所选文件为空")
 	}
 	var src io.Reader = io.NewSectionReader(file, 0, size)
-	if req.Get("evidence").Bool() || (req.Get("derived").String() == "statistics" || req.Get("derived").String() == "analysis") {
+	derived := req.Get("derived").String()
+	tactics := req.Get("tactics")
+	if req.Get("evidence").Bool() || derived == "statistics" || derived == "analysis" || tactics.Type() == js.TypeString {
 		var replay DemoData
 		if err := json.NewDecoder(src).Decode(&replay); err != nil {
 			return errors.New("浏览器中的回放数据不完整，请重新导入该录像")
@@ -108,11 +110,22 @@ func processBrowserFile(req js.Value) error {
 		if replay.ID != req.Get("id").String() {
 			return errors.New("浏览器回放与所选录像不匹配")
 		}
-		if req.Get("derived").String() == "analysis" {
+		if derived == "analysis" {
 			return sendOfflineJSON(send, "analysis", BuildAnalysis(&replay))
 		}
-		if req.Get("derived").String() == "statistics" {
+		if derived == "statistics" {
 			return sendOfflineJSON(send, "statistics", BuildStatistics(&replay))
+		}
+		if tactics.Type() == js.TypeString {
+			var q tacticalQuery
+			if err := json.Unmarshal([]byte(tactics.String()), &q); err != nil {
+				return err
+			}
+			result, err := searchTacticalRounds(context.Background(), &replay, q)
+			if err != nil {
+				return err
+			}
+			return sendOfflineJSON(send, "result", result)
 		}
 		scope := insightsRequest{Team: req.Get("team").String(), PlayerID: req.Get("playerId").String()}
 		stats := BuildStatistics(&replay)

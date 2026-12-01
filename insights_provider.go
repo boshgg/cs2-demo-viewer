@@ -170,12 +170,13 @@ func (a *app) insightsAsk(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		insightsRequest
 		insightsConnection
-		Provider     string `json:"provider"`
-		UseSavedKey  bool   `json:"useSavedKey"`
-		Question     string   `json:"question"`
-		ChartContext string   `json:"chartContext"`
-		ImageOutput  bool     `json:"imageOutput"`
-		InputImages  []string `json:"inputImages"`
+		Provider        string   `json:"provider"`
+		UseSavedKey     bool     `json:"useSavedKey"`
+		Question        string   `json:"question"`
+		ChartContext    string   `json:"chartContext"`
+		TacticalContext string   `json:"tacticalContext"`
+		ImageOutput     bool     `json:"imageOutput"`
+		InputImages     []string `json:"inputImages"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxInsightsAskBytes))
 	decoder.DisallowUnknownFields()
@@ -217,6 +218,13 @@ func (a *app) insightsAsk(w http.ResponseWriter, r *http.Request) {
 	if question == "" || utf8.RuneCountInString(question) > 4000 {
 		apiError(w, http.StatusBadRequest, "请输入 1–4000 字的问题")
 		return
+	}
+	if utf8.RuneCountInString(input.TacticalContext) > 4000 {
+		apiError(w, http.StatusBadRequest, "战术检索证据过长")
+		return
+	}
+	if input.TacticalContext != "" {
+		question += "\n用户附带的战术检索证据\n" + input.TacticalContext
 	}
 	connection := input.insightsConnection
 	if connection == (insightsConnection{}) && !input.UseSavedKey {

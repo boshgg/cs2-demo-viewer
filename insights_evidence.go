@@ -185,20 +185,19 @@ func staleInsights() error {
 
 // Decode and derive one recording at a time; share the normal statistics
 // concurrency limit so an Agent cannot load a second full replay alongside it.
-func (a *app) insightsMatchForID(ctx context.Context, id string, req insightsRequest, spatial *spatialBuilder) (insightsMatch, bool, statisticsSnapshot, error) {
+func (a *app) withDecodedMatch(ctx context.Context, id string, visit func(*DemoData) error) (statisticsSnapshot, error) {
 	var snapshot statisticsSnapshot
-	var empty insightsMatch
 	if id != "sample" {
 		a.mu.Lock()
 		j := a.jobs[id]
 		a.mu.Unlock()
 		if j == nil {
-			return empty, false, snapshot, &insightsError{404, "所选录像不存在：" + id}
+			return snapshot, &insightsError{404, "所选录像不存在：" + id}
 		}
 		j.mu.Lock()
 		if j.Status != "ready" {
 			j.mu.Unlock()
-			return empty, false, snapshot, &insightsError{409, "所选录像尚未完成解析：" + id}
+			return snapshot, &insightsError{409, "所选录像尚未完成解析：" + id}
 		}
 		snapshot = statisticsSnapshot{job: j, id: j.ID, revision: j.Revision, file: j.result, mapName: j.Map}
 		j.mu.Unlock()
@@ -207,38 +206,49 @@ func (a *app) insightsMatchForID(ctx context.Context, id string, req insightsReq
 	case a.statisticsGate <- struct{}{}:
 		defer func() { <-a.statisticsGate }()
 	case <-ctx.Done():
-		return empty, false, snapshot, ctx.Err()
+		return snapshot, ctx.Err()
 	}
 	if err := ctx.Err(); err != nil {
-		return empty, false, snapshot, err
+		return snapshot, err
 	}
 	var d *DemoData
 	if id == "sample" {
 		d = sampleDemo()
 	} else {
 		if !a.currentStatisticsSnapshot(snapshot) {
-			return empty, false, snapshot, staleInsights()
+			return snapshot, staleInsights()
 		}
 		var err error
 		d, err = readStatisticsDemo(ctx, snapshot)
 		if !a.currentStatisticsSnapshot(snapshot) {
-			return empty, false, snapshot, staleInsights()
+			return snapshot, staleInsights()
 		}
 		if ctx.Err() != nil {
-			return empty, false, snapshot, ctx.Err()
+			return snapshot, ctx.Err()
 		}
 		if err != nil {
-			return empty, false, snapshot, &insightsError{500, "录像缓存无法读取，请重新解析：" + id}
+			return snapshot, &insightsError{500, "录像缓存无法读取，请重新解析：" + id}
 		}
 	}
-	stats := BuildStatistics(d)
-	if err := ctx.Err(); err != nil {
-		return empty, false, snapshot, err
+	err := visit(d)
+	if snapshot.job != nil && !a.currentStatisticsSnapshot(snapshot) {
+		return snapshot, staleInsights()
 	}
-	match := summarizeInsightsMatch(d, stats, req)
-	if err := spatial.observe(ctx, d, stats, req); err != nil {
-		return empty, false, snapshot, err
-	}
+	return snapshot, err
+}
+
+func (a *app) insightsMatchForID(ctx context.Context, id string, req insightsRequest, spatial *spatialBuilder) (insightsMatch, bool, statisticsSnapshot, error) {
+	var match insightsMatch
+	var synthetic bool
+	snapshot, err := a.withDecodedMatch(ctx, id, func(d *DemoData) error {
+		stats := BuildStatistics(d)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		match = summarizeInsightsMatch(d, stats, req)
+		synthetic = d.Synthetic
+		return spatial.observe(ctx, d, stats, req)
+	})
 	match.Revision = snapshot.revision
-	return match, d.Synthetic, snapshot, nil
+	return match, synthetic, snapshot, err
 }

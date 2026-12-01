@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>CS2 Replay · 地图分析</title><link rel="stylesheet" href="/analysis.css"><link rel="stylesheet" href="/heat-compare.css"><link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/library-directory.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>CS2 Replay · 地图分析</title><link rel="stylesheet" href="/analysis.css"><link rel="stylesheet" href="/heat-compare.css"><link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/library-directory.css"><link rel="stylesheet" href="/tactical.css"></head>
 <body>
 <header class="app-topbar"><a class="app-brand" href="/" aria-label="CS2 Replay 首页"><span class="app-brand-mark" aria-hidden="true">Ⅱ</span><span class="app-brand-name">CS2 <b>REPLAY</b><small>LOCAL DEMO ANALYSIS</small></span></a><nav class="app-nav" aria-label="工作模式"><a href="/">比赛回放</a><a href="/analysis.html" aria-current="page">地图分析</a><a href="/statistics.html">数据分析</a><a href="/insights.html">AI 分析</a></nav><span class="app-local"><i></i> 本机分析 · 文件夹资料库</span><button id="export-image" class="button quiet" disabled>导出地图</button><button id="export-csv" class="button quiet" disabled>导出道具 CSV</button></header>
 <div id="global-error" class="notice error" role="alert" hidden></div>
@@ -50,6 +50,7 @@
 <p id="movement-time-help" class="micro">拖动两个手柄选择任意时段；冻结结束为开局 0 秒。移动、交火、死亡和开火同步筛选，道具投掷时段独立设置。</p><p id="movement-time-coverage" class="movement-time-coverage" role="status" aria-live="polite" hidden></p>
 </section>
 <div class="utility-box-toolbar" role="group" aria-label="地图道具框选">
+<button id="tactic-open" class="button quiet" type="button">战术回合检索</button>
 <button id="utility-box-toggle" class="button quiet" type="button" aria-pressed="false" disabled>框选道具</button>
 <div id="utility-box-options" hidden>
 <label id="utility-box-scope-field" hidden>范围<select id="utility-box-scope"><option value="focus">当前定位</option><option value="all">全部筛选结果</option></select></label>
@@ -101,5 +102,41 @@
 <div id="analysis-library-list" class="analysis-library-list" aria-label="本地录像列表"></div>
 <footer class="analysis-library-footer"><span class="micro">地图、搜索和文件夹仅筛选列表，跨分类勾选保持。同一录像在多个文件夹出现时只分析一次；未解析录像可在“地图待解析”中查看。</span><button id="analysis-library-add" class="button primary" type="button" disabled>加入分析（0）</button></footer>
 </dialog>
-<script src="/hosted-config.js" defer></script><script src="/offline-store.js" defer></script><script src="/hosted-sources.js" defer></script><script src="/hosted-library.js" defer></script><script src="/library-directory.js" defer></script><script src="/sidebar-layout.js" defer></script><script src="/analysis-core.js" defer></script><script src="/heatmap.js" defer></script><script src="/replay-library.js" defer></script><script src="/heatmap-playback.js" defer></script><script src="/heat-compare.js" defer></script><script src="/heat-compare-ui.js" defer></script><script src="/analysis.js" defer></script>
+<dialog id="tactic-dialog" class="tactic-dialog" aria-labelledby="tactic-title">
+  <header class="section-head"><h2 id="tactic-title">战术回合检索</h2><button id="tactic-close" class="button quiet" type="button">关闭</button></header>
+  <div class="tactic-grid">
+    <section>
+      <p id="tactic-scope" class="micro"></p>
+      <label class="field-title" for="tactic-zones">地图报点</label><select id="tactic-zones"></select>
+      <canvas id="tactic-radar" width="500" height="500" aria-label="在地图上按住拖动，框选报点范围"></canvas>
+      <p class="micro">拖动框选区域，也可直接输入世界坐标。</p>
+      <details><summary>区域坐标</summary><div class="tactic-bounds">
+        <label>X 最小<input id="tactic-minX" type="number" step="any"></label><label>X 最大<input id="tactic-maxX" type="number" step="any"></label>
+        <label>Y 最小<input id="tactic-minY" type="number" step="any"></label><label>Y 最大<input id="tactic-maxY" type="number" step="any"></label>
+      </div></details>
+      <div class="tactic-bar"><label>报点名称<input id="tactic-name" maxlength="48" placeholder="例如 Cave"></label><button id="tactic-save" type="button" class="button quiet">保存报点</button></div>
+      <div class="tactic-bounds">
+        <label>战队<select id="tactic-team"></select></label><label>阵营<select id="tactic-side"><option value="3">CT</option><option value="2">T</option></select></label>
+        <label>开局后多少秒<input id="tactic-seconds" type="number" value="20" min="1" max="180"></label>
+        <label>至少几人进区<input id="tactic-players" type="number" value="2" min="1" max="5"></label>
+      </div>
+      <label class="tactic-check"><input id="tactic-contact" type="checkbox" checked>要求本方首次枪械交火发生在区域内、时段内</label>
+      <p class="micro">从冻结结束计时。进区人数按曾在区内出现的不同存活队员计数。首次交火取双方第一次枪械命中时本方队员的位置。</p>
+      <div class="tactic-bar"><button id="tactic-search" type="button" class="button primary">检索已选录像</button><button id="tactic-cancel" type="button" class="button quiet" hidden>停止检索</button></div>
+    </section>
+    <section aria-label="战术检索结果">
+      <p id="tactic-status" role="status" aria-live="polite">在地图上框选区域后即可检索。</p><p id="tactic-failures" class="micro"></p>
+      <div id="tactic-results" hidden>
+        <div class="tactic-bar"><button id="tactic-playlist" class="button quiet" type="button">连续播放</button><button id="tactic-compare" class="button quiet" type="button">对齐胜负回合</button><button id="tactic-ai" class="button quiet" type="button">交给 AI 复盘</button></div>
+        <div id="tactic-preview" hidden>
+          <p id="tactic-preview-status" class="micro" role="status"></p><div id="tactic-screens"></div>
+          <div class="tactic-bar"><button id="tactic-toggle" class="button quiet" type="button">暂停</button><input type="range" id="tactic-seek" min="-5" max="10" step=".05" aria-label="片段相对秒数"><output id="tactic-clock"></output><button id="tactic-next" class="button quiet" type="button">下一回合</button></div>
+          <p class="micro">片段显示双方存活队员，蓝色为 CT，金色为 T。双局使用同一个时钟，0 秒对齐各自首次交火。</p>
+        </div>
+        <div id="tactic-hits"></div>
+      </div>
+    </section>
+  </div>
+</dialog>
+<script src="/hosted-config.js" defer></script><script src="/offline-store.js" defer></script><script src="/hosted-sources.js" defer></script><script src="/hosted-library.js" defer></script><script src="/library-directory.js" defer></script><script src="/sidebar-layout.js" defer></script><script src="/analysis-core.js" defer></script><script src="/heatmap.js" defer></script><script src="/replay-library.js" defer></script><script src="/heatmap-playback.js" defer></script><script src="/heat-compare.js" defer></script><script src="/heat-compare-ui.js" defer></script><script src="/tactical-player.js" defer></script><script src="/tactical.js" defer></script><script src="/analysis.js" defer></script>
 </body></html>

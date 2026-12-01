@@ -77,6 +77,20 @@ test('offline worker parses a local recording using only same-directory runtime 
       size = replayBytes.length;
       slice(start, end) { return { start, end: Math.min(end, this.size), memory: replayBytes }; }
     }
+    for (const part of ['analysis', 'statistics']) {
+      await sandbox.onmessage({data:{type:'derive',id:replay.id,file:new ReplayCache(),part,encoding:'json-bytes'}});
+      assert.equal(result.type,'derive',result.error);
+      const rebuilt = JSON.parse(new TextDecoder().decode(result[part]));
+      assert.equal(rebuilt.id,replay.id);
+      if (part === 'analysis') assert.equal(rebuilt.flashEffectVersion,analysis.flashEffectVersion);
+      else assert.deepEqual(rebuilt.rounds.map(r=>r.postPlant),stats.rounds.map(r=>r.postPlant));
+    }
+    const query = {map: replay.map, side: 3, seconds: 120, minPlayers: 1, firstContact: false, withClips:true,
+      zone: {minX: -16000, maxX: 16000, minY: -16000, maxY: 16000, floor:'all'}};
+    await sandbox.onmessage({data:{type:'tactics', id:replay.id, file:new ReplayCache(), query:JSON.stringify(query)}});
+    assert.equal(result.type,'tactics',result.error);
+    assert.ok(result.result.eligible > 0 && result.result.hits.length > 0);
+    assert.ok(result.result.hits.some(hit => hit.frames.length));
     const team = stats.teams[0];
     assert.ok(team);
     await sandbox.onmessage({ data: { type: 'evidence', id: replay.id, team: team.teamKey, file: new ReplayCache() } });

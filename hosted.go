@@ -80,14 +80,14 @@ func (s *hostedSite) serve(mux *http.ServeMux, w http.ResponseWriter, r *http.Re
 	w.Header().Add("Vary", "Cookie")
 	_, pattern := mux.Handler(r)
 	switch pattern {
-	case "GET /api/health", "GET /api/maps/{map}", "GET /api/sample", "GET /api/sample/analysis":
+	case "GET /api/health", "GET /api/maps/{map}", "GET /api/sample", "GET /api/sample/analysis", "POST /api/sample/tactics":
 	case "GET /api/session-settings":
 		jsonResponse(w, 200, map[string]any{"settings": nil})
 		return
 	case "GET /api/insights/config":
 		jsonResponse(w, 200, map[string]any{"configured": false})
 		return
-	case "GET /api/library", "GET /api/library/demos", "GET /api/analyses", "GET /api/demos/{id}", "GET /api/demos/{id}/analysis", "GET /api/demos/{id}/statistics", "GET /api/demos/{id}/status", "POST /api/library/demos/{id}/parse", "POST /api/insights/evidence":
+	case "GET /api/library", "GET /api/library/demos", "GET /api/analyses", "GET /api/demos/{id}", "GET /api/demos/{id}/analysis", "GET /api/demos/{id}/statistics", "GET /api/demos/{id}/status", "POST /api/library/demos/{id}/parse", "POST /api/insights/evidence", "POST /api/demos/{id}/tactics":
 		if !s.isOwner(r) {
 			switch pattern {
 			case "GET /api/library", "GET /api/library/demos", "GET /api/analyses":

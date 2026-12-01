@@ -189,6 +189,8 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("GET /api/demos/{id}/status", a.status)
 	mux.HandleFunc("GET /api/demos/{id}/analysis", a.analysisResult)
 	mux.HandleFunc("GET /api/demos/{id}/statistics", a.statisticsResult)
+	mux.HandleFunc("POST /api/demos/{id}/tactics", a.tacticalSearch)
+	mux.HandleFunc("POST /api/sample/tactics", a.tacticalSearch)
 	mux.HandleFunc("GET /api/analyses", a.analyses)
 	mux.HandleFunc("GET /api/insights/config", insightsConfig)
 	mux.HandleFunc("POST /api/insights/credential", insightsCredential)

@@ -145,6 +145,7 @@
       return res;
     }
     if (method === 'POST' && path === '/api/insights/evidence' && !(JSON.parse(options.body).demoIds || []).some(isLocal)) return network(input, options);
+    if (method === 'POST' && (path === '/api/sample/tactics' || /^\/api\/demos\/[^/]+\/tactics$/.test(path))) return network(input, options);
     if (method !== 'GET') return response({error:'此操作仅适用于桌面版查看器。'}, 403);
     return network(input, options);
   }

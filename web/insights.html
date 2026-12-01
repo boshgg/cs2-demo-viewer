@@ -84,6 +84,11 @@
         <p class="hint">提问时，模型也会收到当前图层和图中标记的坐标。</p>
         <div id="local-charts"></div>
       </section>
+      <section id="tactical-evidence-panel" class="evidence-panel" hidden>
+        <h2>战术检索证据</h2><p id="tactical-evidence-title"></p>
+        <label><input type="checkbox" id="tactical-evidence-use">随问题发送这次检索的条件、样本数和代表回合</label>
+        <details><summary>查看检索证据和回放</summary><pre id="tactical-evidence-text"></pre><ul id="tactical-evidence-links"></ul></details>
+      </section>
       <form id="analysis-form" autocomplete="off">
         <label for="question" class="field-title">复盘问题</label>
         <textarea id="question" rows="3" maxlength="4000" required placeholder="例如：哪些回合最能解释这支队伍的失利？下一场应优先练什么？"></textarea>

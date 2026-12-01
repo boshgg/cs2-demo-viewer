@@ -6,6 +6,7 @@
   let matches = [];
   let config = { configured: false };
   let evidence = null;
+  let tacticalEvidence = null;
   let evidenceRequest = null;
   let answerRequest = null;
   let mcpConfig = '';
@@ -404,6 +405,10 @@
   }
 
   async function updateScope(resetSubject = false) {
+    if (tacticalEvidence && (selected.size !== tacticalEvidence.ids.length ||
+        tacticalEvidence.ids.some(id => !selected.has(id)))) {
+      el('tactical-evidence-use').checked = false;
+    }
     evidenceRequest?.abort();
     evidenceRequest = null;
     evidence = null;
@@ -456,6 +461,33 @@
       let changed = original.some(id => !selected.has(id));
       for (const id of selected) {
         if (id !== 'sample' && !usable.has(id)) { selected.delete(id); changed = true; }
+      }
+      if (initial && new URLSearchParams(location.search).get('tactics') === '1') {
+        try {
+          const transfer = JSON.parse(sessionStorage.getItem('cs2-tactical-handoff'));
+          if (transfer && Array.isArray(transfer.ids) && typeof transfer.evidence === 'string') {
+            const canonical = id => window.ReplaySources?.canonicalId(id) || id;
+            const ids = [...new Set(transfer.ids.map(canonical))].filter(id => id === 'sample' || usable.has(id)).slice(0,8);
+            selected.clear();
+            ids.forEach(id => selected.add(id));
+            tacticalEvidence = {ids, text:transfer.evidence.slice(0,4000)};
+            el('tactical-evidence-title').textContent = transfer.title || '地图战术检索';
+            el('tactical-evidence-text').textContent = tacticalEvidence.text;
+            const list = el('tactical-evidence-links');
+            for (const h of (Array.isArray(transfer.links) ? transfer.links : []).slice(0,8)) {
+              if (!h || !ids.includes(canonical(h.id)) || !Number.isInteger(h.round) || !Number.isFinite(h.start)) continue;
+              const link=node('a', String(h.name || h.id)+' · 第 '+h.round+' 回合 ↗');
+              link.href=(window.ReplayHostedBase || '/')+'?'+new URLSearchParams({demo:canonical(h.id),round:String(h.round),t:String(h.start)});
+              link.target='_blank';link.rel='noopener';
+              const item=node('li');item.append(link);list.append(item);
+            }
+            el('tactical-evidence-use').checked = true;
+            el('tactical-evidence-panel').hidden = false;
+            question.value = '结合战术检索中的胜负回合分析进区配合，引用具体比赛、回合和回放。';
+            sessionStorage.removeItem('cs2-tactical-handoff');
+            changed = true;
+          }
+        } catch { /* The analysis form remains usable if the handoff was cleared. */ }
       }
       if (wanted && (wanted === 'sample' || usable.has(wanted))) {
         selected.clear();
@@ -607,6 +639,7 @@
     message('analysis-status', '模型正在分析所选比赛…');
     try {
       const payload = { ...currentScope, ...connection.fields, question: prompt };
+      if (tacticalEvidence && el('tactical-evidence-use').checked) payload.tacticalContext = tacticalEvidence.text;
       if (attachments.length) payload.inputImages = attachments.map(item => item.url);
       const chartContext = window.InsightsCharts.describe?.(el('local-charts'));
       if (chartContext) payload.chartContext = chartContext;
@@ -643,6 +676,7 @@
     el('mcp-connection').hidden = true;
     document.addEventListener('library-directory-change', () => loadLibrary(false));
   }
+  el('tactical-evidence-use').addEventListener('change', cancelAnswer);
   el('reload-library').addEventListener('click', () => loadLibrary(false));
   el('use-sample').addEventListener('click', () => {
     const add = !selected.has('sample');

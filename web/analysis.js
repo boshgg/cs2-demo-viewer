@@ -1571,6 +1571,21 @@
     if (boxMode && event.key === 'Escape') { event.preventDefault(); toggleBoxMode(); }
   });
   canvas.addEventListener('keydown', event => { if (['+', '=', '-', '0'].includes(event.key)) { event.preventDefault(); if (event.key === '0') fit(); else { state.zoom = Math.max(1, Math.min(5, state.zoom * (event.key === '-' ? 1 / 1.2 : 1.2))); draw(); } } });
+  window.TacticalSearch?.mount({
+    getScope() {
+      return {
+        map: state.map, floor: $('analysis-floor').value, lowerMaxZ: state.mapInfo?.lowerMaxZ,
+        image: state.image, teams: availableTeams(), selectedTeams: state.selectedTeams, side: $('analysis-side').value,
+        demos: currentDemos(), rawTeamIDs(demo, key) {
+          return (demo.teams || []).filter(t => core.teamKey(demo.id,t.id,state.aliases) === key).map(t => t.id);
+        }
+      };
+    },
+    unproject(point) {
+      const origin = projection({x:0,y:0}), size = worldSize();
+      return {x:(point.x-origin.x)*size,y:(origin.y-point.y)*size};
+    }
+  });
   new ResizeObserver(draw).observe($('heatmap-stage'));
   $('export-image').addEventListener('click', () => {
     const output = document.createElement('canvas'), ratio = canvas.width / canvas.getBoundingClientRect().width, width = canvas.width / ratio, height = canvas.height / ratio;

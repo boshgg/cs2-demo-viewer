@@ -180,11 +180,17 @@
   async function route(path,opts={}) {
     const url=new URL(path,location.origin), method=(opts.method || 'GET').toUpperCase();
     if (url.pathname==='/api/demos' && method==='POST') return importFile(opts.body?.get('demo'),url.searchParams.get('mode')==='analysis',opts.signal);
-    const m=url.pathname.match(/^\/api\/(library\/demos|demos|analyses)\/(local-[a-f0-9]+)(?:\/(status|parse|analysis|statistics))?$/);
+    const m=url.pathname.match(/^\/api\/(library\/demos|demos|analyses)\/(local-[a-f0-9]+)(?:\/(status|parse|analysis|statistics|tactics))?$/);
     if (!m) return error('未知的离线录像请求',404);
     const [,group,id,operation]=m;
     const row=pending.get(id)?.info || await read('catalog',id);
     if (!row) return error('本浏览器中没有这场录像，请重新选择原文件',404);
+    if (method==='POST' && group==='demos' && operation==='tactics') {
+      const file=await read('replay',id);
+      if (!file) return error('本机没有此录像的回放缓存',409);
+      const {result}=await callWorker({type:'tactics',id,file,query:opts.body},opts.signal);
+      return json(result);
+    }
     if (method==='GET' && operation==='status') return json(row);
     if (method==='POST' && group==='library/demos' && operation==='parse') {
       if (JSON.parse(opts.body || '{}').mode==='analysis') await setAnalysis(id,true);

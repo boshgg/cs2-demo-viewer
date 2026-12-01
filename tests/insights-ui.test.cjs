@@ -66,7 +66,8 @@ async function startPage(config = systemConfig, device = {}) {
     throw new Error('unexpected request ' + url);
   };
   vm.runInNewContext(script, { document: { getElementById: get, createElement: element, createDocumentFragment: element },
-    window, URL, URLSearchParams, AbortController, location: { search: '?demo=sample' },
+    window, URL, URLSearchParams, AbortController, location: { search: device.transfer ? '?tactics=1' : '?demo=sample' },
+    sessionStorage: { getItem: () => JSON.stringify(device.transfer), removeItem() {} },
     FileReader: class {
       readAsDataURL(file) {
         Promise.resolve(file.data).then(value => { this.result = value; this.onload(); }, () => this.onerror());
@@ -90,6 +91,27 @@ async function startPage(config = systemConfig, device = {}) {
   };
   return { get, set, payloads, window, chartScopes, copied, reply: answer => reply({ answer }), replyParts: result => reply(result) };
 }
+
+test('tactical handoff keeps evidence and links when the reviewer edits the question', async () => {
+  const transfer = {ids:['sample'],title:'Mirage · CT 开局',evidence:'命中 3 / 3 个回合',
+    links:[{id:'sample',name:'样本',round:2,start:41}]};
+  const {get,set,payloads,reply} = await startPage(systemConfig,{transfer});
+  assert.equal(get('tactical-evidence-panel').hidden,false);
+  assert.equal(get('tactical-evidence-title').textContent,transfer.title);
+  assert.match(get('tactical-evidence-links').children[0].children[0].href,/demo=sample&round=2&t=41/);
+  set('provider','server');
+  set('question','哪一局最值得看？');
+  const sent=get('analysis-form').fire('submit');
+  assert.equal(payloads.at(-1).data.question,'哪一局最值得看？');
+  assert.equal(payloads.at(-1).data.tacticalContext,transfer.evidence);
+  reply('R2');
+  await sent;
+  get('tactical-evidence-use').checked=false;
+  const next=get('analysis-form').fire('submit');
+  assert.equal(payloads.at(-1).data.tacticalContext,undefined);
+  reply('done');
+  await next;
+});
 
 test('custom connection keys are cleared when switching destination and on page exit', async () => {
   const { get, set, payloads, reply, window } = await startPage();

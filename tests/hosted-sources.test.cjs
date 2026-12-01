@@ -56,6 +56,30 @@ test('equal content combines both replay sources, selections and statistics with
   assert.equal((await list('/api/library/demos')).length,1);
   assert.ok(networkCalls.every(([p]) => !p.includes('local-')));
 });
+test('tactical queries for the grouped canonical copy stay in its source', async () => {
+  const calls = [], hash = 'aa'.repeat(32);
+  const row = id => ({id,contentSHA256:hash,status:'ready',analysis:true,name:'match.dem'});
+  const json = data => Response.json(data);
+  const network = async (url,opts) => {
+    calls.push(['network',url]);
+    if (url === '/api/library/demos') return json({demos:[row(onlineId)]});
+    return json({id:onlineId});
+  };
+  const offline = {
+    catalog:async()=>({demos:[row(localId)]}),
+    fetch:async url=>{calls.push(['offline',url]);return json({id:localId});}
+  };
+  const router = createSources(network,offline);
+  const catalog = await (await router.fetch('/api/analyses')).json();
+  assert.equal(catalog.demos.length,1);
+  assert.equal(catalog.demos[0].id,localId);
+  const query={method:'POST',body:JSON.stringify({side:3})};
+  await router.fetch('/api/demos/'+catalog.demos[0].id+'/tactics',query);
+  assert.deepEqual(calls,[['network','/api/library/demos'],['offline','/api/demos/'+localId+'/tactics']]);
+  await router.fetch('/api/demos/'+onlineId+'/tactics',query);
+  assert.deepEqual(calls.at(-1),['network','/api/demos/'+onlineId+'/tactics']);
+});
+
 test('raw imports, local parse/status and replay always terminate in the browser', async () => {
   const {router,networkCalls,browserCalls} = setup();
   const file = new FormData(); file.append('demo',new Blob(['fixture']),'local.dem');

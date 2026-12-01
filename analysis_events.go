@@ -102,8 +102,12 @@ func (o *analysisEventObserver) inside(round int, t float64) bool {
 	return ok && analysisFinite(t) && t >= w.start && t <= w.end
 }
 
+func analysisGunfight(e DamageEvent) bool {
+	return e.Damage >= 0 && analysisSide(e.AttackerTeam) && analysisSide(e.VictimTeam) && e.AttackerTeam != e.VictimTeam && e.AttackerID != "" && e.VictimID != "" && e.AttackerID != e.VictimID && analysisFirearm(e.Weapon)
+}
+
 func (o *analysisEventObserver) damage(e DamageEvent) {
-	if !o.inside(e.Round, e.T) || e.Damage < 0 || !analysisSide(e.AttackerTeam) || !analysisSide(e.VictimTeam) || e.AttackerTeam == e.VictimTeam || e.AttackerID == "" || e.VictimID == "" || e.AttackerID == e.VictimID || !analysisFirearm(e.Weapon) {
+	if !o.inside(e.Round, e.T) || !analysisGunfight(e) {
 		return
 	}
 	for _, p := range []struct {
