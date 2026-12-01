@@ -85,18 +85,20 @@ type StatisticsGroup struct {
 	Players []StatisticsPlayer `json:"players"`
 }
 type StatisticsRound struct {
-	PostPlant  *StatisticsPostPlant `json:"postPlant,omitempty"`
-	Number     int                  `json:"number"`
-	Start      float64              `json:"start"`
-	End        float64              `json:"end"`
-	FreezeEnd  float64              `json:"freezeEnd"`
-	Half       int                  `json:"half"`
-	HalfSource string               `json:"halfSource"`
-	Pistol     bool                 `json:"pistol"`
-	CT         TeamEconomy          `json:"ct"`
-	T          TeamEconomy          `json:"t"`
-	Summary    StatisticsSummary    `json:"summary"`
-	Players    []StatisticsPlayer   `json:"players"`
+	CombatEnd      *float64             `json:"combatEnd,omitempty"`
+	CombatEndEvent int                  `json:"combatEndEvent"`
+	PostPlant      *StatisticsPostPlant `json:"postPlant,omitempty"`
+	Number         int                  `json:"number"`
+	Start          float64              `json:"start"`
+	End            float64              `json:"end"`
+	FreezeEnd      float64              `json:"freezeEnd"`
+	Half           int                  `json:"half"`
+	HalfSource     string               `json:"halfSource"`
+	Pistol         bool                 `json:"pistol"`
+	CT             TeamEconomy          `json:"ct"`
+	T              TeamEconomy          `json:"t"`
+	Summary        StatisticsSummary    `json:"summary"`
+	Players        []StatisticsPlayer   `json:"players"`
 }
 type KillScore struct {
 	Index                int      `json:"index"`
@@ -848,7 +850,12 @@ func BuildStatistics(d *DemoData) *StatisticsDemo {
 		}
 		halfSeen[half] = true
 		roundIndex[r.Number] = len(out.Rounds)
-		out.Rounds = append(out.Rounds, StatisticsRound{PostPlant: statisticsPostPlant(r, roundEvents[r.Number], frames[r.Number], s), Number: r.Number, Start: r.Start, End: r.End, FreezeEnd: r.FreezeEnd, Half: half, HalfSource: halfSource, Pistol: pistol, CT: statisticsEconomy(s, 3, pistol, names, teamAt[r.Number][3]), T: statisticsEconomy(s, 2, pistol, names, teamAt[r.Number][2]), Players: []StatisticsPlayer{}})
+		var combatEnd *float64
+		end, endIndex, endValid := impactEnd(r, d.Events)
+		if endValid && r.FreezeEnd >= r.Start && (len(d.Events) < maxReplayEvents || end < d.Events[len(d.Events)-1].T) {
+			combatEnd = &end
+		}
+		out.Rounds = append(out.Rounds, StatisticsRound{CombatEnd: combatEnd, CombatEndEvent: endIndex, PostPlant: statisticsPostPlant(r, roundEvents[r.Number], frames[r.Number], s), Number: r.Number, Start: r.Start, End: r.End, FreezeEnd: r.FreezeEnd, Half: half, HalfSource: halfSource, Pistol: pistol, CT: statisticsEconomy(s, 3, pistol, names, teamAt[r.Number][3]), T: statisticsEconomy(s, 2, pistol, names, teamAt[r.Number][2]), Players: []StatisticsPlayer{}})
 	}
 	for index, e := range d.Events {
 		if e.Type != "kill" && e.Type != "death" {

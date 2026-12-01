@@ -4,6 +4,11 @@
   const canvas = $('radar');
   const controls = ['play-button', 'previous-round', 'next-round', 'backward', 'forward', 'timeline', 'speed-select', 'round-select', 'round-timeline', 'skip-freeze'];
   const state = { data: null, map: null, images: {}, t: 0, speed: 1, playing: false, frameIndex: 0, generation: 0, activeJob: null, controller: null, loading: false, players: new Map(), slots: new Map(), bounds: null, lastUI: 0, lastRoster: '', lastFeed: '', lastRound: null, mapLoad: 0 };
+  const clipPlayer = window.ReplayClips?.create(window, document, {
+    id: () => !state.loading && (state.data?.synthetic ? 'sample' : state.data?.id),
+    start: time => { seek(time); setPlaying(true); updateUI(true); },
+    stop: () => setPlaying(false), load: id => { void restoreDemo(id); }
+  });
   let dragDepth = 0;
   let lastTime = 0;
   state.selectedId = null;
@@ -91,6 +96,7 @@
   }
   function setDemoQuery(id) {
     const url = new URL(window.location.href);
+    if (url.searchParams.has('clip')) { clipPlayer?.close(); url.searchParams.delete('clip'); }
     url.searchParams.delete('t');
     url.searchParams.delete('utility');
     url.searchParams.delete('round');
@@ -206,6 +212,7 @@
     if (round && (time === null || time < round.start || time > round.end)) time = round.start;
     if (time !== null) seek(time);
     if (utility) selectUtility(utility.id);
+    if (params.has('clip')) clipPlayer?.ready(params.get('demo'));
   }
   async function restoreDemo(id) {
     const { generation, signal } = beginRequest();
@@ -476,6 +483,7 @@
       state.frameIndex = frameAt(state.t);
       if (state.utilityId && !state.data.utilities.some(u => u.id === state.utilityId && u.round === state.data.frames[state.frameIndex].round)) state.utilityId = null;
       if (state.t >= state.data.duration) setPlaying(false);
+      clipPlayer?.tick(state.t, state.data.duration);
       updateUI();
     }
     draw();

@@ -318,6 +318,7 @@
         const rows = economy.summarize([data], { side, half, round, teamKeys: team ? [team] : null });
         economyUI.render(doc, $('stats-team-economy-result'), rows, { side });
       }
+      win.ReplayTrades?.render(doc, $('stats-trades'), [data], selected, (_id,time) => replayLink(time));
       win.ReplayPostPlant?.render(doc, $('stats-postplant'), [data], selected, (_id,time) => replayLink(time));
       renderEconomy(); renderKills();
       if (impactPanel && impactCore) impactPanel.render(impactCore.aggregate([state.data], selected));
