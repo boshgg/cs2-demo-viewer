@@ -234,6 +234,15 @@
   }
   function sendWorkerRequest(job) { workerBusy = true; state.worker.postMessage(job); }
   function currentDemos() { return [...state.demos.values()].filter(d => d.map === state.map && (!state.selectedDemos || state.selectedDemos.has(d.id))); }
+  function currentFilter() {
+    const filter = { map: state.map, demoIds: state.selectedDemos && [...state.selectedDemos], teamIds: state.selectedTeams && [...state.selectedTeams], playerIds: state.selectedPlayers && [...state.selectedPlayers], sides: $('analysis-side').value === 'all' ? [2, 3] : [Number($('analysis-side').value)], floor: $('analysis-floor').value, lowerMaxZ: state.mapInfo?.lowerMaxZ, teamAliases: { ...state.aliases }, utilityType: $('analysis-utility-type').value, utilityTime: $('analysis-utility-time').value };
+    filter.movementTime = state.movementTime;
+    filter.plantPhase = state.plantPhase;
+    filter.plantTime = state.plantTimes[state.plantPhase] || null;
+    filter.utilityPlantPhase = state.utilityPlantPhase;
+    if (filter.utilityTime === 'custom') filter.utilityRange = state.utilityRange;
+    return filter;
+  }
   function updateWorkerData() { pausePlayback('已暂停：比赛数据已更新。'); state.worker?.postMessage({ type: 'datasets', datasets: [...state.demos.values()] }); }
   function requestAnalysis(options = {}) {
     if (!options.autoplay) pausePlayback('已暂停：筛选已更新。');
@@ -253,13 +262,9 @@
       for (const id of ['metric-movement', 'metric-engagements', 'metric-deaths', 'metric-shots', 'metric-utilities']) $(id).textContent = '—';
       $('export-image').disabled = $('export-csv').disabled = true; renderMovementCoverage(); renderUtilityGroups(); draw(); save(); renderPlayback(); return;
     }
-    const filter = { map: state.map, demoIds: state.selectedDemos && [...state.selectedDemos], teamIds: state.selectedTeams && [...state.selectedTeams], playerIds: state.selectedPlayers && [...state.selectedPlayers], sides: $('analysis-side').value === 'all' ? [2, 3] : [Number($('analysis-side').value)], floor: $('analysis-floor').value, lowerMaxZ: state.mapInfo?.lowerMaxZ, teamAliases: state.aliases, utilityType: $('analysis-utility-type').value, utilityTime: $('analysis-utility-time').value };
+    const filter = currentFilter();
     const cluster = { landing: Number($('landing-distance').value) || 128, throwing: Number($('throw-distance').value) || 64, lowerMaxZ: state.mapInfo?.lowerMaxZ };
     filter.movementTime = options.autoplay ? options.range : state.movementTime;
-    filter.plantPhase = state.plantPhase;
-    filter.plantTime = state.plantTimes[state.plantPhase] || null;
-    filter.utilityPlantPhase = state.utilityPlantPhase;
-    if (filter.utilityTime === 'custom') filter.utilityRange = state.utilityRange;
     const id = ++state.request;
     analysisPending = true;
     if (options.autoplay) playbackPending = { id, range: { ...options.range } };
@@ -1627,5 +1632,18 @@
     } catch (error) { message(`无法恢复本机分析：${error.message}。仍可尝试导入新的 Demo。`); }
     finally { initializing = false; }
   }
+  window.ReplayHeatCompareUI?.mount(() => {
+    const filter = currentFilter(), map = state.mapInfo, b = state.fallbackBounds, span = worldSize();
+    const geometry = { left: map ? map.posX : (b.minX + b.maxX - span) / 2, top: map ? map.posY : (b.minY + b.maxY + span) / 2, span };
+    const teams = filter.teamIds ? availableTeams().filter(t => filter.teamIds.includes(t.id)).map(t => t.name).join('、') || '未选队伍' : '全部队伍';
+    const players = filter.playerIds ? availablePlayers().filter(p => filter.playerIds.includes(p.id)).map(p => p.name).join('、') || '未选队员' : '';
+    const time = filter.movementTime ? `开局后 ${filter.movementTime.start}–${filter.movementTime.end} 秒` : '整回合';
+    const throwTime = filter.utilityTime === 'custom' && filter.utilityRange
+      ? `出手 ${filter.utilityRange.start}–${filter.utilityRange.end} 秒` : core.utilityTimeLabel(filter.utilityTime);
+    return { demos: currentDemos(), filter, geometry, image: state.image,
+      label: [state.map, teams, players, $('analysis-side').selectedOptions[0].textContent, $('analysis-floor').selectedOptions[0].textContent].filter(Boolean).join(' · '),
+      heatLabel: time+' · '+plantRangeLabel(),
+      utilityLabel: [utilityNames[filter.utilityType] || '全部道具',throwTime,core.utilityPlantPhaseLabel(filter.utilityPlantPhase)].join(' · ') };
+  });
   void init();
 })();

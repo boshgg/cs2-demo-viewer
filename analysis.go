@@ -115,6 +115,15 @@ type AnalysisDemo struct {
 	Utilities                []AnalysisUtility `json:"utilities"`
 	Bounds                   AnalysisBounds    `json:"bounds"`
 	CellSize                 int               `json:"cellSize"`
+
+	RoundLineups []AnalysisRoundLineup `json:"roundLineups,omitempty"`
+}
+
+type AnalysisRoundLineup struct {
+	Round   int      `json:"round"`
+	Side    int      `json:"side"`
+	Team    string   `json:"team"`
+	Players []string `json:"players"`
 }
 
 type analysisRoundWindow struct {
@@ -259,6 +268,14 @@ func BuildAnalysis(d *DemoData) *AnalysisDemo {
 	}
 	a.PlantPhaseUnknownRounds = plants.unknownRounds()
 	roundTeams, groups := analysisIdentifyTeams(scope, windows, rosters)
+	for _, round := range d.Rounds {
+		for _, side := range []int{2, 3} {
+			team, roster := roundTeams[round.Number][side], rosters[round.Number][side]
+			if team != nil && roster != nil {
+				a.RoundLineups = append(a.RoundLineups, AnalysisRoundLineup{round.Number, side, team.team.ID, analysisSortedKeys(roster.members)})
+			}
+		}
+	}
 	unknown := &analysisTeamGroup{team: AnalysisTeam{ID: "demo:" + scope + ":team:unknown", Name: "队伍未知", IdentitySource: "unknown", PlayerIDs: []string{}}, members: map[string]bool{}, stable: map[string]bool{}}
 	unknownUsed := false
 	teamAt := func(round, side int, player string) *analysisTeamGroup {

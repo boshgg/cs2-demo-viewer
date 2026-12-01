@@ -49,6 +49,7 @@ async function page(datasets = [dataset('one')], pageOptions = {}) {
     }
     click() { if (this.tagName === 'a') downloads.push({ href: this.href, filename: this.download, blob: downloadBlobs.get(this.href) }); return this.dispatch('click'); }
     append(...children) { this.children.push(...children); }
+    prepend(...children) { this.children.unshift(...children); }
     replaceChildren(...children) { this.children = children; }
     get childElementCount() { return this.children.length; }
     get selectedOptions() { return this.children.filter(child => child.value === this.value); }
@@ -192,15 +193,25 @@ async function page(datasets = [dataset('one')], pageOptions = {}) {
     clearTimeout: id => { timers.delete(id); timerDelays.delete(id); timerDeadlines.delete(id); },
   };
   if (pageOptions.worker) sandbox.Worker = class {
-    constructor() { lastWorker = this; }
+    constructor(url) { this.url = url; lastWorker = this; }
     postMessage(input) {
       const message = structuredClone(input); workerMessages.push(message);
+      if (this.url === './heat-compare-worker.js') {
+        const context = {self:{postMessage:data => queueMicrotask(() => this.onmessage({data}))}};
+        context.importScripts = (...urls) => urls.forEach(url => vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web',url),'utf8'),context));
+        context.importScripts(this.url); context.self.onmessage({data:message});
+        return;
+      }
       if (message.type === 'datasets') { workerDatasets = message.datasets; return; }
       const reply = error => { if (error) { this.onmessage({ data: { id: message.id, error } }); return; } analysisCalls++; const result = analysis.aggregate(workerDatasets, message.filter); result.groups = analysis.clusterUtilities(result.utilities, message.cluster); this.onmessage({ data: { id: message.id, result } }); };
       if (workerDeferred) workerReplies.push(reply); else queueMicrotask(reply);
     }
     terminate() {}
   };
+  if (pageOptions.heatCompare) {
+    sandbox.window.ReplayHeatCompare = require('../web/heat-compare.js');
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/heat-compare-ui.js'),'utf8'),sandbox);
+  }
   vm.runInNewContext(script, sandbox, { filename: 'analysis.js' });
   await settle();
   assert.equal(get('global-error').textContent, '', 'page initialization must not report an error');
@@ -229,6 +240,24 @@ async function page(datasets = [dataset('one')], pageOptions = {}) {
     resize() { for (const callback of resizeObservers) callback(); },
   };
 }
+
+test('capture A and B, switch metric and inspect matching raw records from both canvases', async () => {
+  const ui = await page([dataset('one')],{worker:true,heatCompare:true});
+  await ui.get('heat-capture-a').click();
+  await ui.get('heat-capture-b').click();
+  assert.match(ui.get('compare-status').textContent,/已记下 B/);
+  assert.match(ui.get('compare-label-a').textContent,/整回合.*1 回合/);
+  await ui.change('compare-metric','2');
+  assert.ok(ui.get('compare-map-a').context.draws.at(-1)[0].imageData.data.some(v=>v>0));
+  await ui.get('compare-map-b').dispatch('click',{clientX:201,clientY:151});
+  assert.match(ui.get('compare-details').children[0].children[0].textContent,/合计 1 次.*100 次/);
+  assert.equal(ui.get('compare-details').children[1].querySelectorAll('a')[0].href,'/?demo=one');
+  await ui.change('compare-metric','4');
+  assert.match(ui.get('compare-label-a').textContent,/全部道具/);
+  assert.doesNotMatch(ui.get('compare-label-a').textContent,/整回合/);
+  await ui.get('compare-clear').click();
+  assert.match(ui.get('compare-label-b').textContent,/待选择/);
+});
 
 test('removing the last demo then changing color scale cannot resurrect its heatmap', async () => {
   const ui = await page();

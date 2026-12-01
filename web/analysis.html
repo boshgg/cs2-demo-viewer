@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>CS2 Replay · 地图分析</title><link rel="stylesheet" href="/analysis.css"><link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/library-directory.css"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>CS2 Replay · 地图分析</title><link rel="stylesheet" href="/analysis.css"><link rel="stylesheet" href="/heat-compare.css"><link rel="stylesheet" href="/navigation.css"><link rel="stylesheet" href="/library-directory.css"></head>
 <body>
 <header class="app-topbar"><a class="app-brand" href="/" aria-label="CS2 Replay 首页"><span class="app-brand-mark" aria-hidden="true">Ⅱ</span><span class="app-brand-name">CS2 <b>REPLAY</b><small>LOCAL DEMO ANALYSIS</small></span></a><nav class="app-nav" aria-label="工作模式"><a href="/">比赛回放</a><a href="/analysis.html" aria-current="page">地图分析</a><a href="/statistics.html">数据分析</a><a href="/insights.html">AI 分析</a></nav><span class="app-local"><i></i> 本机分析 · 文件夹资料库</span><button id="export-image" class="button quiet" disabled>导出地图</button><button id="export-csv" class="button quiet" disabled>导出道具 CSV</button></header>
 <div id="global-error" class="notice error" role="alert" hidden></div>
@@ -21,6 +21,11 @@
 </div></aside>
 <section class="analysis-center" aria-label="热力图分析">
 <div class="analysis-heading"><div><span class="eyebrow">MAP INTELLIGENCE</span><h2 id="map-title">让习惯浮出地图</h2><p id="selection-summary">选择比赛、队伍或玩家，开始分析。</p><p id="round-summary" title="当前筛选下有移动、交火、死亡或开火记录的回合，同一场比赛的同一回合只计一次。"></p></div><span id="computing" class="computing" hidden>正在计算…</span></div>
+<details class="heat-comparison" id="heat-comparison"><summary>两组热力图对比</summary>
+<p class="micro">先在左栏选好第一组比赛、队伍和阵营，记为 A 组。调整筛选后记为 B 组。两组共用地图、楼层和色阶。</p>
+<div class="heat-compare-controls"><button class="button quiet" id="heat-capture-a" type="button">当前筛选记为 A 组</button><button class="button quiet" id="heat-capture-b" type="button">当前筛选记为 B 组</button><label>对比指标 <select id="compare-metric"><option value="0">移动停留</option><option value="1">交火参与</option><option value="2">死亡</option><option value="3">开火</option><option value="4">道具落点</option></select></label><button id="compare-clear" class="text-button" type="button">清空对比</button></div>
+<p id="compare-status" class="micro" role="status"></p><div class="heat-compare-maps"><figure><figcaption id="compare-label-a">A 组待选择</figcaption><canvas id="compare-map-a" width="256" height="256" aria-label="A 组对比热力图"></canvas></figure><figure><figcaption id="compare-label-b">B 组待选择</figcaption><canvas id="compare-map-b" width="256" height="256" aria-label="B 组对比热力图"></canvas></figure></div>
+<p class="micro" id="compare-legend"></p><div id="compare-details" aria-live="polite"></div></details>
 <div class="stat-grid">
 <article><span>移动停留</span><strong id="metric-movement">—</strong><small class="round-count" id="rounds-movement"></small><small>有效存活时间</small></article>
 <article><span>交火参与</span><strong id="metric-engagements">—</strong><small class="round-count" id="rounds-engagements"></small><small>枪械伤害双方位置</small></article>
@@ -96,5 +101,5 @@
 <div id="analysis-library-list" class="analysis-library-list" aria-label="本地录像列表"></div>
 <footer class="analysis-library-footer"><span class="micro">地图、搜索和文件夹仅筛选列表，跨分类勾选保持。同一录像在多个文件夹出现时只分析一次；未解析录像可在“地图待解析”中查看。</span><button id="analysis-library-add" class="button primary" type="button" disabled>加入分析（0）</button></footer>
 </dialog>
-<script src="/hosted-config.js" defer></script><script src="/offline-store.js" defer></script><script src="/hosted-sources.js" defer></script><script src="/hosted-library.js" defer></script><script src="/library-directory.js" defer></script><script src="/sidebar-layout.js" defer></script><script src="/analysis-core.js" defer></script><script src="/heatmap.js" defer></script><script src="/replay-library.js" defer></script><script src="/heatmap-playback.js" defer></script><script src="/analysis.js" defer></script>
+<script src="/hosted-config.js" defer></script><script src="/offline-store.js" defer></script><script src="/hosted-sources.js" defer></script><script src="/hosted-library.js" defer></script><script src="/library-directory.js" defer></script><script src="/sidebar-layout.js" defer></script><script src="/analysis-core.js" defer></script><script src="/heatmap.js" defer></script><script src="/replay-library.js" defer></script><script src="/heatmap-playback.js" defer></script><script src="/heat-compare.js" defer></script><script src="/heat-compare-ui.js" defer></script><script src="/analysis.js" defer></script>
 </body></html>
