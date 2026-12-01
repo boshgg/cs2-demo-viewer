@@ -1,0 +1,85 @@
+package main
+
+import (
+	"encoding/json"
+	"io/fs"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// Cache.addAll is atomic. A single stale or redirected manifest entry can
+// leave both interfaces unavailable when players later disconnect.
+func TestHostedBilingualOfflineManifest(t *testing.T) {
+	assets, err := fs.Sub(webFiles, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newApp(t.TempDir(), assets)
+	defer a.close()
+	a.hosted, err = newHostedSite("https://viewer.example", "/viewer/", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := a.handler()
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "https://viewer.example/"+path, nil)
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		return res
+	}
+	var entries []string
+	if err := json.Unmarshal(get("offline-assets.json").Body.Bytes(), &entries); err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string]bool, len(entries))
+	for _, path := range entries {
+		if path == "./" {
+			path = ""
+		}
+		if files[path] || strings.Contains(path, "locales/") || strings.HasPrefix(path, "api/") {
+			t.Fatalf("unexpected offline asset %q", path)
+		}
+		files[path] = true
+		if res := get(path); res.Code != 200 {
+			t.Errorf("%q in manifest returned %d", path, res.Code)
+		}
+	}
+	refs := regexp.MustCompile(`(?:src|href)="/viewer/([^"?#]*)`)
+	for _, prefix := range []string{"", "en/"} {
+		for _, path := range []string{"", "index.html", "analysis.html", "statistics.html", "insights.html", "hosted-config.js", "offline-worker.js", "lang.js"} {
+			if !files[prefix+path] {
+				t.Errorf("missing offline asset %q", prefix+path)
+			}
+		}
+		for _, page := range []string{"", "analysis.html", "statistics.html", "insights.html"} {
+			body := get(prefix + page).Body.String()
+			if strings.Contains(body, `<html lang="en">`) != (prefix == "en/") {
+				t.Errorf("wrong document language for %q", prefix+page)
+			}
+			for _, ref := range refs.FindAllStringSubmatch(body, -1) {
+				path := ref[1]
+				if files[path] {
+					continue
+				}
+				// The worker shares the stylesheet between the two languages.
+				if strings.HasSuffix(path, ".css") && strings.HasPrefix(path, "en/") && files[strings.TrimPrefix(path, "en/")] {
+					continue
+				}
+				t.Errorf("uncached page dependency %q on %q", path, prefix+page)
+			}
+		}
+	}
+	for _, shared := range []string{"navigation.css", "maps/manifest.json"} {
+		if !files[shared] || files["en/"+shared] {
+			t.Errorf("shared asset listed incorrectly: %s", shared)
+		}
+	}
+	// The WASM and shim are generated during packaging, after CI unit tests.
+	for _, shared := range []string{"offline-go.js", "offline-parser.wasm"} {
+		if _, err := fs.Stat(assets, shared); err == nil && (!files[shared] || files["en/"+shared]) {
+			t.Errorf("offline runtime must be cached once: %s", shared)
+		}
+	}
+}

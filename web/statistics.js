@@ -64,7 +64,39 @@
     return [...players.values()].sort((a, b) => b.summary.score - a.summary.score || b.summary.scoredKills - a.summary.scoredKills || a.name.localeCompare(b.name));
   }
   function visibleKills(kills, filter = {}) { return kills.filter(kill => scopeMatches(kill, filter) && participantMatches(kill, 'killer', filter)); }
-  async function json(response) { const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.error || body.message || `本地服务返回错误（${response.status}）`); return body; }
+  function localizeReport(report, i18n) {
+    if (i18n?.language !== 'en') return report;
+    const fields = (row, keys) => {
+      for (const key of keys) if (typeof row?.[key] === 'string') row[key] = i18n.text(row[key]);
+    };
+    const messages = (row, key) => {
+      if (Array.isArray(row?.[key])) row[key] = row[key].map(message => i18n.text(message));
+    };
+    // Only translate schema-defined explanations on the newly loaded response.
+    // Team labels, player names and source paths can contain identical words.
+    messages(report, 'warnings');
+    for (const rule of report.rules || []) fields(rule, ['label', 'description']);
+    for (const half of report.halves || []) fields(half, ['label']);
+    for (const round of report.rounds) {
+      fields(round.postPlant, ['site']);
+      for (const team of [round.ct, round.t]) {
+        fields(team, ['label', 'reason', 'overlap']);
+        for (const player of team?.players || []) fields(player, ['reason', 'utilityReason']);
+      }
+    }
+    for (const kill of report.kills) fields(kill, ['scoreReason', 'killerSurvivalReason', 'excludedReason']);
+    const impact = report.impact;
+    messages(impact, 'warnings');
+    for (const exposure of impact?.rounds || []) fields(exposure, ['reason']);
+    for (const kill of impact?.kills || []) fields(kill, ['reason', 'excludedReason']);
+    for (const death of impact?.deaths || []) {
+      fields(death, ['excludedReason']);
+      fields(death.next, ['reason']);
+      messages(death, 'notes');
+    }
+    return report;
+  }
+  async function json(response) { const body = await response.json().catch(() => ({})); if (!response.ok) { const message = body.error || body.message || `本地服务返回错误（${response.status}）`; throw new Error(globalThis.ReplayI18n?.text(message) ?? message); } return body; }
   function checkActive(options) { if (options.signal?.aborted || options.isCurrent?.() === false) throw new DOMException('已停止等待', 'AbortError'); }
   function wait(ms, signal) {
     return new Promise((resolve, reject) => {
@@ -96,7 +128,7 @@
     const data = await json(await fetcher(`/api/demos/${encodeURIComponent(id)}/statistics`, { signal: options.signal, cache: 'no-store' }));
     checkActive(options);
     if (!data || !Array.isArray(data.rounds) || !Array.isArray(data.kills)) throw new Error('统计数据不完整，请确认本地程序已更新。');
-    return { id, data, revision: data.revision || status.revision || demo.revision || '' };
+    return { id, data: localizeReport(data, options.i18n ?? globalThis.ReplayI18n), revision: data.revision || status.revision || demo.revision || '' };
   }
   function create(options = {}) {
     const doc = options.document || document, fetcher = options.fetch || fetch, win = options.window || window;

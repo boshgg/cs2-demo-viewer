@@ -33,6 +33,12 @@ self.addEventListener('fetch', event => {
   // Only paths from the install manifest can be served from cache.
   event.respondWith((async () => {
     const url = new URL(event.request.url); url.search='';
+    // Both interfaces share the same artwork, styles and WASM runtime.
+    if (path.startsWith('en/') && (/\.(?:css|png|svg|webp|wasm|json)$/.test(path) || path.endsWith('/offline-go.js'))) {
+      url.pathname = new URL(path.slice(3), scope).pathname;
+      const cache = await caches.open(current);
+      return await cache.match(url.href) || fetch(url);
+    }
     // Revalidate application code while online even if installation of the
     // next offline bundle is still in progress. Keep the installed bundle for
     // disconnected sessions. Immutable radar artwork can stay cache-first.

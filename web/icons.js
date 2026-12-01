@@ -65,7 +65,9 @@
   }
   function label(name) {
     const iconKey = key(name);
-    return iconKey === 'unknown' && name && name !== 'UNKNOWN' ? String(name) : definitions[iconKey][1];
+    if (iconKey === 'unknown' && name && name !== 'UNKNOWN') return String(name);
+    const label = definitions[iconKey][1];
+    return window.ReplayI18n?.text(label) ?? label;
   }
   const images = new Map();
   const failures = [];

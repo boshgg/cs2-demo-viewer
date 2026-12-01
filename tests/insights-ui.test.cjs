@@ -33,6 +33,8 @@ async function startPage(config = systemConfig, device = {}) {
   const inputs = Object.fromEntries([...html.matchAll(/\sid="([^"]+)"/g)].map(match => [match[1], element()]));
   const get = id => inputs[id];
   const window = element();
+  const page = element();
+  window.ReplayI18n = device.i18n;
   const preferences = device.preferences || new Map();
   const credentials = device.credentials || new Map();
   window.localStorage = { getItem: key => preferences.get(key), setItem: (key, value) => preferences.set(key, value) };
@@ -65,9 +67,9 @@ async function startPage(config = systemConfig, device = {}) {
     }
     throw new Error('unexpected request ' + url);
   };
-  vm.runInNewContext(script, { document: { getElementById: get, createElement: element, createDocumentFragment: element },
-    window, URL, URLSearchParams, AbortController, location: { search: device.transfer ? '?tactics=1' : '?demo=sample' },
-    sessionStorage: { getItem: () => JSON.stringify(device.transfer), removeItem() {} },
+  vm.runInNewContext(script, { document: { ...page, getElementById: get, createElement: element, createDocumentFragment: element },
+    window, URL, URLSearchParams, AbortController, location: { pathname:device.pathname, search: device.transfer ? '?tactics=1' : '?demo=sample' },
+    sessionStorage: device.session || { getItem: () => JSON.stringify(device.transfer), removeItem() {} },
     FileReader: class {
       readAsDataURL(file) {
         Promise.resolve(file.data).then(value => { this.result = value; this.onload(); }, () => this.onerror());
@@ -83,13 +85,13 @@ async function startPage(config = systemConfig, device = {}) {
     },
     navigator: { clipboard: { writeText: async value => copied.push(value) } }, fetch: api });
   await settle();
-  get('question').value = 'Which rounds should we review?';
+  if (!get('question').value) get('question').value = 'Which rounds should we review?';
   get('question').fire('input');
   const set = (id, value) => {
     get(id).value = value;
     get(id).fire(id === 'provider' ? 'change' : 'input');
   };
-  return { get, set, payloads, window, chartScopes, copied, reply: answer => reply({ answer }), replyParts: result => reply(result) };
+  return { get, set, payloads, window, page, chartScopes, copied, reply: answer => reply({ answer }), replyParts: result => reply(result) };
 }
 
 test('tactical handoff keeps evidence and links when the reviewer edits the question', async () => {
@@ -111,6 +113,56 @@ test('tactical handoff keeps evidence and links when the reviewer edits the ques
   assert.equal(payloads.at(-1).data.tacticalContext,undefined);
   reply('done');
   await next;
+});
+
+test('English reviews preserve the original question, player names and model answer', async () => {
+  const {get, set, payloads, replyParts, window} = await startPage();
+  window.ReplayI18n = {language:'en', text: value => value.replaceAll('合成示例', 'Synthetic sample')};
+  set('provider', 'server');
+  set('question', 'Review 合成示例 in round 3');
+  const pending = get('analysis-form').fire('submit');
+  const payload = payloads.at(-1).data;
+  assert.equal(payload.language, 'en');
+  assert.equal(payload.question, 'Review 合成示例 in round 3');
+  replyParts({answer:'合成示例 won the round.', imageWarning:'合成示例', evidence:{
+    matches:[], teams:[], players:[{id:'1',name:'合成示例'}], notes:['合成示例'], spatial:{method:'合成示例'}
+  }});
+  await pending;
+  assert.equal(get('answer').textContent, '合成示例 won the round.');
+  assert.equal(get('image-warning').textContent, 'Synthetic sample');
+  const details = JSON.parse(get('evidence-json').textContent);
+  assert.equal(details.players[0].name, '合成示例');
+  assert.deepEqual(details.notes, ['Synthetic sample']);
+  assert.equal(details.spatial.method, 'Synthetic sample');
+});
+
+test('hosted AI receives the review language and unmodified player question', async () => {
+  const hosted = require('../web/hosted-insights.js');
+  for (const language of ['en', 'zh']) {
+    const result = await hosted.ask({baseUrl:'https://example.test/v1', model:'mock', question:'分析 Player A', language},
+      {}, undefined, async (_, options) => {
+        const {messages} = JSON.parse(options.body);
+        assert.match(messages[0].content, language === 'en' ? /in English unless/ : /in Chinese unless/);
+        assert.match(messages[1].content, /分析 Player A/);
+        return Response.json({choices:[{message:{content:'未翻译的回答'}}]});
+      });
+    assert.equal(result.answer, '未翻译的回答');
+  }
+});
+
+test('language switch restores the match selection and question without storing credentials', async () => {
+  const storage = new Map();
+  const session = {getItem:key => storage.get(key) ?? null, setItem:(key,v) => storage.set(key,v), removeItem:key => storage.delete(key)};
+  const before = await startPage(systemConfig,{i18n:{language:'zh', text:s=>s}, session, pathname:'/insights.html'});
+  before.set('question','选手 A in round 3?');
+  before.set('api-key','draft-key-must-stay-private');
+  before.page.fire('viewer-language-change',{detail:{pathname:'/en/insights.html'}});
+  assert.equal(storage.size, 1);
+  assert.ok(![...storage.values()][0].includes('draft-key-must-stay-private'));
+  const after = await startPage(systemConfig,{i18n:{language:'en', text:s=>s}, session, pathname:'/en/insights.html'});
+  assert.equal(after.get('question').value,'选手 A in round 3?');
+  assert.equal(after.get('use-sample')['aria-pressed'],'true');
+  assert.equal(storage.size, 0);
 });
 
 test('custom connection keys are cleared when switching destination and on page exit', async () => {

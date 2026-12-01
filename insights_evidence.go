@@ -62,7 +62,11 @@ func (a *app) insightsEvidence(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, "分析请求须为包含 demoIds 的 JSON 对象")
 		return
 	}
-	report, err := a.buildInsightsEvidence(r.Context(), req)
+	ctx := r.Context()
+	if r.URL.Query().Get("lang") == "en" {
+		ctx = context.WithValue(ctx, localeContextKey{}, "en")
+	}
+	report, err := a.buildInsightsEvidence(ctx, req)
 	if err != nil {
 		writeInsightsError(w, err)
 		return
@@ -213,7 +217,8 @@ func (a *app) withDecodedMatch(ctx context.Context, id string, visit func(*DemoD
 	}
 	var d *DemoData
 	if id == "sample" {
-		d = sampleDemo()
+		language, _ := ctx.Value(localeContextKey{}).(string)
+		d = sampleDemoForLanguage(language)
 	} else {
 		if !a.currentStatisticsSnapshot(snapshot) {
 			return snapshot, staleInsights()

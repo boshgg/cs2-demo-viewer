@@ -488,6 +488,11 @@ func analysisIdentifyTeams(scope string, windows map[int]analysisRoundWindow, ro
 			otherName := analysisRosterName(rosters[round][5-side])
 			if name != "" && !strings.EqualFold(name, otherName) {
 				key = "name:" + strings.ToLower(name)
+				// The built-in fixture has localized display names. Keep its saved
+				// filter IDs compatible with the original Chinese sample.
+				if scope == "sample" {
+					key = strings.Replace(key, "name:sample ", "name:示例 ", 1)
+				}
 			}
 			var found *analysisTeamGroup
 			for _, g := range groups {

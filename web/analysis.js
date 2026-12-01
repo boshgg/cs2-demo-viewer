@@ -33,12 +33,16 @@
   const utilityNames = { smoke: '烟雾弹', flash: '闪光弹', he: '高爆手雷', molotov: '燃烧瓶', incendiary: '燃烧弹', decoy: '诱饵弹', unknown: '未知道具' };
   const utilityIcons = { smoke: 'smokegrenade', flash: 'flashbang', he: 'hegrenade', molotov: 'molotov', incendiary: 'incgrenade', decoy: 'decoy' };
   const canvas = $('analysis-canvas'), ctx = canvas.getContext('2d');
-  const number = n => Math.round(Number(n) || 0).toLocaleString('zh-CN');
+  const number = n => Math.round(Number(n) || 0).toLocaleString(document.documentElement?.lang || 'zh-CN');
+  const systemText = value => window.ReplayI18n?.text(value) ?? value;
+  function teamDisplayName(team) {
+    return ['roster', 'demo', 'unknown'].includes(team.identitySource) ? systemText(team.name) : team.name;
+  }
   const seconds = n => n >= 60 ? `${(n / 60).toFixed(1)} 分钟` : `${n.toFixed(1)} 秒`;
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
   function node(tag, text, className) { const el = document.createElement(tag); if (text != null) el.textContent = text; if (className) el.className = className; return el; }
   function message(text, error = true) { $('global-error').hidden = !text; $('global-error').textContent = text || ''; $('global-error').classList.toggle('error', error); }
-  async function json(response) { const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(body.error || body.message || `请求失败（${response.status}）`); return body; }
+  async function json(response) { const body = await response.json().catch(() => ({})); if (!response.ok) throw new Error(systemText(body.error || body.message) || `请求失败（${response.status}）`); return body; }
   function save() {
     if (initializing) return;
     const settings = { ids: [...state.jobs.keys()], selectedDemos: state.selectedDemos && [...state.selectedDemos], selectedTeams: state.selectedTeams && [...state.selectedTeams], selectedPlayers: state.selectedPlayers && [...state.selectedPlayers], map: state.map, aliases: state.aliases, side: $('analysis-side').value, floor: $('analysis-floor').value, utilityType: $('analysis-utility-type').value, utilityTime: $('analysis-utility-time').value, utilitySort: $('utility-sort').value, query: $('player-search').value, layers: metrics.filter(name => $(`layer-${name}`).checked), radius: Number($('heat-radius').value), opacity: Number($('heat-opacity').value), scale: heatMode(), landingDistance: Number($('landing-distance').value), throwDistance: Number($('throw-distance').value), migratedSessionId };
@@ -486,12 +490,12 @@
       row.dataset.demoId = job.id; label.style.display = 'contents'; check.type = 'checkbox'; check.dataset.demoId = job.id; check.checked = !state.selectedDemos || state.selectedDemos.has(job.id); check.disabled = !state.demos.has(job.id); check.setAttribute('aria-label', `叠加 ${job.name || job.id}`);
       check.addEventListener('change', () => { toggleSet('selectedDemos', job.id, [...state.jobs.keys()], check.checked); state.selectedTeams = null; state.selectedPlayers = null; renderJobs(); renderFilters(); requestAnalysis(); });
       const title = node('strong', job.name || '解析中的比赛'); title.title = job.name || '';
-      const info = node('small', job.status === 'ready' ? `${job.map || ''}${job.synthetic ? ' · 合成示例' : ''}` : [mapOf(job), job.error || job.message || '正在处理…'].filter(Boolean).join(' · '), job.synthetic ? 'badge-synthetic' : job.status === 'error' ? 'status-error' : '');
+      const info = node('small', job.status === 'ready' ? `${job.map || ''}${job.synthetic ? ' · 合成示例' : ''}` : [mapOf(job), systemText(job.error || job.message) || '正在处理…'].filter(Boolean).join(' · '), job.synthetic ? 'badge-synthetic' : job.status === 'error' ? 'status-error' : '');
       words.append(title, info);
       const paths = library.sourcePaths(job);
       if (paths.length) { const source = node('small', library.folderSourcePaths(job, groupKey, sourceView.folder === groupKey)[0] || paths[0], 'demo-source-path'); source.title = paths.join('\n'); words.append(source); }
       if (job.summaryError) words.append(node('small', `新摘要读取失败，暂用旧结果：${job.summaryError}`, 'warning-inline'));
-      if (job.warnings?.length) { const warning = node('small', `⚠ ${job.warnings[0]}${job.warnings.length > 1 ? `（另有 ${job.warnings.length - 1} 条提示）` : ''}`, 'warning-inline'); warning.title = job.warnings.join('\n'); words.append(warning); }
+      if (job.warnings?.length) { const warning = node('small', `⚠ ${systemText(job.warnings[0])}${job.warnings.length > 1 ? `（另有 ${job.warnings.length - 1} 条提示）` : ''}`, 'warning-inline'); warning.title = job.warnings.map(systemText).join('\n'); words.append(warning); }
       label.append(check, words); row.append(label);
       const focus = node('button', '查看', 'text-button demo-focus'); focus.type = 'button'; focus.disabled = !state.demos.has(job.id); focus.title = '切换到这场 Demo 的地图并显示其队伍与玩家'; focus.setAttribute('aria-label', `查看 ${job.name || '比赛'} 所在地图`);
       focus.addEventListener('click', () => { const data = state.demos.get(job.id); if (data) void focusDemo(data); }); row.append(focus);
@@ -512,7 +516,7 @@
   function reparseActive(job) { return ['queued', 'parsing'].includes(job.reparse?.status); }
   function reparseFailures() {
     const failures = new Map([...reparseSkipped].filter(([id]) => state.jobs.has(id)));
-    for (const job of state.jobs.values()) if (job.reparse?.status === 'error' && !failures.has(job.id)) failures.set(job.id, { id: job.id, name: job.name, error: job.reparse.error || job.reparse.message || '重新解析失败' });
+    for (const job of state.jobs.values()) if (job.reparse?.status === 'error' && !failures.has(job.id)) failures.set(job.id, { id: job.id, name: job.name, error: systemText(job.reparse.error || job.reparse.message) || '重新解析失败' });
     return failures;
   }
   function renderReparse() {
@@ -529,7 +533,7 @@
     $('analysis-reparse-progress').value = attempts.length ? progress / attempts.length : 0;
     $('analysis-reparse-progress').hidden = !active.length;
     const details = $('analysis-reparse-details'); details.replaceChildren();
-    for (const job of active) details.append(node('li', `${job.name || job.id}：${job.reparse.message || (job.reparse.status === 'queued' ? '等待重新解析' : '正在重新解析')}${job.reparse.status === 'parsing' ? ` · ${Math.round((Number(job.reparse.progress) || 0) * 100)}%` : ''}`));
+    for (const job of active) details.append(node('li', `${job.name || job.id}：${systemText(job.reparse.message) || (job.reparse.status === 'queued' ? '等待重新解析' : '正在重新解析')}${job.reparse.status === 'parsing' ? ` · ${Math.round((Number(job.reparse.progress) || 0) * 100)}%` : ''}`));
     for (const failure of failures.values()) details.append(node('li', `${failure.name || failure.id}：${failure.error}。旧结果仍保留。`, 'status-error'));
     details.hidden = !details.childElementCount;
   }
@@ -544,7 +548,7 @@
       for (const id of selected) reparseSkipped.delete(id);
       for (const id of result.queued || []) { const job = state.jobs.get(id); if (job) job.reparse = { status: 'queued', progress: 0, message: '等待重新解析' }; }
       for (const id of result.active || []) { const job = state.jobs.get(id); if (job && !reparseActive(job)) job.reparse = { status: 'parsing', progress: 0, message: '已有重新解析任务，继续等待' }; }
-      for (const skipped of result.skipped || []) reparseSkipped.set(skipped.id, skipped);
+      for (const skipped of result.skipped || []) reparseSkipped.set(skipped.id, { ...skipped, error: systemText(skipped.error) });
       renderReparse();
       if (syncPromise) await syncPromise;
       await syncServerJobs();
@@ -566,7 +570,7 @@
     const teams = new Map();
     for (const d of currentDemos()) for (const t of d.teams || []) {
       const key = core.teamKey(d.id, t.id, state.aliases);
-      if (!teams.has(key)) teams.set(key, { id: key, name: state.aliases[`${d.id}|${t.id}`] || state.aliases[t.id] || t.name || '未命名队伍', demos: new Set(), playerIds: new Set(), source: t.identitySource });
+      if (!teams.has(key)) teams.set(key, { id: key, name: state.aliases[`${d.id}|${t.id}`] || state.aliases[t.id] || teamDisplayName(t) || '未命名队伍', demos: new Set(), playerIds: new Set(), source: t.identitySource });
       const team = teams.get(key); team.demos.add(d.id); (t.playerIds || []).forEach(id => team.playerIds.add(id));
     }
     return [...teams.values()].sort((a, b) => a.name.localeCompare(b.name));
@@ -585,7 +589,8 @@
     const rawTeams = new Map();
     for (const d of currentDemos()) for (const t of d.teams || []) if (!rawTeams.has(t.id)) rawTeams.set(t.id, t);
     for (const t of rawTeams.values()) {
-      const label = node('label', t.name || t.id, 'alias-row'), input = document.createElement('input'); input.type = 'text'; input.maxLength = 70; input.placeholder = '同一分组名 = 同一队伍'; input.value = state.aliases[t.id] || ''; input.dataset.teamId = t.id; input.setAttribute('aria-label', `${t.name || t.id} 的合并分组`); label.append(input); aliasList.append(label);
+      const displayName = teamDisplayName(t) || t.id;
+      const label = node('label', displayName, 'alias-row'), input = document.createElement('input'); input.type = 'text'; input.maxLength = 70; input.placeholder = '同一分组名 = 同一队伍'; input.value = state.aliases[t.id] || ''; input.dataset.teamId = t.id; input.setAttribute('aria-label', `${displayName} 的合并分组`); label.append(input); aliasList.append(label);
     }
     renderPlayers();
   }
@@ -733,6 +738,7 @@
       // Keep changed, previously selected sources visible without reusing their stale summary.
       for (const demo of catalog.values()) if (demo.analysis && demo.status === 'discovered' && !jobs.some(job => job.id === demo.id)) jobs.push({ ...demo, message: '来源已更新，请从录像库选择后重新解析' });
       const known = new Set(jobs.map(job => job.id)), knownSources = new Set([...known, ...catalog.keys()]);
+      if (state.demos.has('sample')) knownSources.add('sample');
       let changed = false;
       if (options.pruneSelection && state.selectedDemos) {
         const hadSelection = state.selectedDemos.size > 0;
@@ -921,9 +927,9 @@
       const status = await json(await fetch(`/api/demos/${encodeURIComponent(id)}/status`, { cache: 'no-store', signal }));
       const job = state.jobs.get(id); if (!job) return;
       Object.assign(job, status);
-      if (state.currentJob === id) { $('upload-message').textContent = `${job.name} · ${status.message || '解析中'}`; $('upload-progress').value = Number(status.progress) || 0; }
+      if (state.currentJob === id) { $('upload-message').textContent = `${job.name} · ${systemText(status.message) || '解析中'}`; $('upload-progress').value = Number(status.progress) || 0; }
       renderJobs();
-      if (status.status === 'error') throw new Error(status.error || '解析失败，请重新选择此文件。');
+      if (status.status === 'error') throw new Error(systemText(status.error) || '解析失败，请重新选择此文件。');
       if (status.status === 'ready') return loadJob(id, { signal, owned: true, focus });
       await sleep(650);
     }
@@ -973,12 +979,19 @@
     if (failures.length) message(`部分比赛未导入，可重新选择重试。${failures.join('；')}`);
     else if (state.cancelled) message(hadShared ? '已停止等待并取消后续导入；共享录像的后台任务与已有分析仍保留。' : '已取消剩余导入；已经完成的比赛仍保留。', false);
   }
+  async function loadSampleRecord() {
+    const data = await json(await fetch('/api/sample/analysis' + (window.ReplayI18n?.sampleQuery || '')));
+    data.synthetic = true;
+    state.jobs.set(data.id, { id: data.id, name: data.name || '合成示例', map: data.map, status: 'ready', synthetic: true, owned: false });
+    state.demos.set(data.id, data);
+    return data;
+  }
   async function sample() {
     pausePlayback('已暂停：正在载入示例。');
     if (state.uploading) return;
     try {
-      message(''); const data = await json(await fetch('/api/sample/analysis'));
-      data.synthetic = true; state.jobs.set(data.id, { id: data.id, name: data.name || '合成示例', map: data.map, status: 'ready', synthetic: true, owned: false }); state.demos.set(data.id, data); state.selectedDemos?.add(data.id);
+      message(''); const data = await loadSampleRecord();
+      state.selectedDemos?.add(data.id);
       updateWorkerData(); renderJobs(); await refreshMaps(); renderFilters(); requestAnalysis(); save();
     } catch (error) { message(`示例载入失败：${error.message}`); }
   }
@@ -1638,10 +1651,13 @@
       state.worker.onerror = () => { pausePlayback('计算进程中断，播放已暂停。', true); state.worker.terminate(); state.worker = null; workerBusy = false; workerPending = null; requestAnalysis(); };
     } catch { state.worker = null; }
     try {
+      const currentId = new URL(location.href).searchParams.get('demo');
+      if (currentId === 'sample' || (Array.isArray(saved.ids) && saved.ids.includes('sample'))) {
+        try { await loadSampleRecord(); } catch (error) { message(`示例载入失败：${error.message}`); }
+      }
       await Promise.all([syncServerJobs({ render: false, pruneSelection: true }), loadLibraryInfo()]);
       updateWorkerData(); await refreshMaps();
-      const currentId = new URL(location.href).searchParams.get('demo');
-      if (currentId && !state.demos.has(currentId)) await addCatalogDemos([currentId], { focus: true });
+      if (currentId && currentId !== 'sample' && !state.demos.has(currentId)) await addCatalogDemos([currentId], { focus: true });
       else if (currentId && state.demos.has(currentId)) await focusDemo(state.demos.get(currentId));
       initializing = false; renderJobs(); renderFilters(); requestAnalysis(); save(); scheduleLibraryPoll();
     } catch (error) { message(`无法恢复本机分析：${error.message}。仍可尝试导入新的 Demo。`); }

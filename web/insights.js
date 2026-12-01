@@ -2,6 +2,7 @@
 
 (() => {
   const el = id => document.getElementById(id);
+  const systemText = value => window.ReplayI18n?.text(value) ?? value;
   const selected = new Set();
   let matches = [];
   let config = { configured: false };
@@ -12,6 +13,26 @@
   let mcpConfig = '';
   const focus = el('subject');
   const question = el('question');
+  // Keep an in-progress question in this tab when the language link reloads the page.
+  const draftKey = 'cs2-insights-language-draft';
+  let draft;
+  if (window.ReplayI18n) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(draftKey));
+      sessionStorage.removeItem(draftKey);
+      if (saved?.path === location.pathname && Array.isArray(saved.ids)) {
+        draft = saved;
+        if (typeof draft.question === 'string') question.value = draft.question.slice(0, 4000);
+      }
+    } catch { /* Browser storage is optional. */ }
+    document.addEventListener('viewer-language-change', event => {
+      try {
+        sessionStorage.setItem(draftKey, JSON.stringify({
+          path:event.detail.pathname, ids:[...selected], subject:focus.value, question:question.value
+        }));
+      } catch { /* Language navigation also works without draft storage. */ }
+    });
+  }
   const attachments = [];
   const attachmentTypes = ['image/png', 'image/jpeg', 'image/gif'];
   const mib = 1024 * 1024;
@@ -115,9 +136,12 @@
       options.headers = { 'Content-Type': 'application/json' };
       options.body = JSON.stringify(payload);
     }
+    if (path === '/api/insights/evidence' && payload?.demoIds?.includes('sample')) {
+      path += window.ReplayI18n?.sampleQuery || '';
+    }
     const response = await fetch(path, options);
     const data = await response.json().catch(() => null);
-    if (!response.ok) throw Object.assign(new Error(data?.error || `请求失败（HTTP ${response.status}）`), {status:response.status});
+    if (!response.ok) throw Object.assign(new Error(data?.error ? systemText(data.error) : `请求失败（HTTP ${response.status}）`), {status:response.status});
     if (!data) throw new Error('服务响应不完整，请重试。');
     return data;
   }
@@ -396,7 +420,10 @@
     }
     el('match-evidence').replaceChildren(rows);
     renderMetrics(report);
-    el('evidence-json').textContent = JSON.stringify(report, null, 2);
+    el('evidence-json').textContent = JSON.stringify(report, (key, value) => {
+      if (key === 'notes' && Array.isArray(value)) return value.map(systemText);
+      return key === 'method' && typeof value === 'string' ? systemText(value) : value;
+    }, 2);
     el('synthetic').hidden = !report.synthetic;
     el('evidence-content').hidden = false;
     message('evidence-status', `已读取 ${report.matches?.length ?? 0} 场比赛的统计证据。`);
@@ -489,7 +516,14 @@
           }
         } catch { /* The analysis form remains usable if the handoff was cleared. */ }
       }
-      if (wanted && (wanted === 'sample' || usable.has(wanted))) {
+      if (initial && draft) {
+        selected.clear();
+        for (const id of draft.ids.slice(0, 8)) {
+          const canonical = window.ReplaySources?.canonicalId(id) || id;
+          if (canonical === 'sample' || usable.has(canonical)) selected.add(canonical);
+        }
+        changed = true;
+      } else if (wanted && (wanted === 'sample' || usable.has(wanted))) {
         selected.clear();
         selected.add(wanted);
         changed = true;
@@ -498,6 +532,11 @@
       if (data.identityMessage) el('library-message').textContent += ' ' + data.identityMessage;
       if (changed || (!initial && selected.size)) await updateScope(true);
       else renderMatches();
+      if (initial && draft?.subject && Array.from(focus.options).some(option => option.value === draft.subject)) {
+        focus.value = draft.subject;
+        await updateScope();
+      }
+      if (initial) draft = null;
     } catch (error) {
       message('library-message', `读取录像库失败：${error.message}`, true);
     } finally {
@@ -639,6 +678,7 @@
     message('analysis-status', '模型正在分析所选比赛…');
     try {
       const payload = { ...currentScope, ...connection.fields, question: prompt };
+      if (window.ReplayI18n) payload.language = window.ReplayI18n.language;
       if (tacticalEvidence && el('tactical-evidence-use').checked) payload.tacticalContext = tacticalEvidence.text;
       if (attachments.length) payload.inputImages = attachments.map(item => item.url);
       const chartContext = window.InsightsCharts.describe?.(el('local-charts'));
@@ -661,7 +701,7 @@
       el('result-question').textContent = prompt;
       el('answer').textContent = answer;
       el('answer').hidden = !answer;
-      el('image-warning').textContent = typeof result.imageWarning === 'string' ? result.imageWarning : '';
+      el('image-warning').textContent = typeof result.imageWarning === 'string' ? systemText(result.imageWarning) : '';
       el('image-warning').hidden = !el('image-warning').textContent;
       el('result').hidden = false;
       message('analysis-status', '分析完成。');

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -23,6 +24,9 @@ func (a *app) tacticalSearch(w http.ResponseWriter, r *http.Request) {
 		id = "sample"
 	}
 	ctx := r.Context()
+	if id == "sample" && r.URL.Query().Get("lang") == "en" {
+		ctx = context.WithValue(ctx, localeContextKey{}, "en")
+	}
 	var result *tacticalResult
 	_, err := a.withDecodedMatch(ctx, id, func(d *DemoData) error {
 		if d.Map != q.Map {

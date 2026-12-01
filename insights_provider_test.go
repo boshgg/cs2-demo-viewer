@@ -33,10 +33,14 @@ func TestAIQuestionUsesSelectedEvidenceAndOwnCredentials(t *testing.T) {
 			t.Error("unexpected provider request", r.Method, r.URL.Path)
 		}
 		body, _ := io.ReadAll(r.Body)
-		var prompt struct{ Messages []struct{ Role string } }
+		var prompt struct{ Messages []struct{ Role, Content string } }
 		if json.Unmarshal(body, &prompt) != nil || len(prompt.Messages) != 2 ||
 			prompt.Messages[0].Role != "system" || prompt.Messages[1].Role != "user" {
 			t.Error("expected a system prompt followed by one user turn")
+			return
+		}
+		if !strings.Contains(prompt.Messages[0].Content, "in English unless") {
+			t.Error("English review language missing from system instructions")
 		}
 		if !bytes.Contains(body, []byte("sample")) || !bytes.Contains(body, []byte("看看这三回合")) || !bytes.Contains(body, []byte("local-test")) {
 			t.Error("missing evidence, model or question")
@@ -55,6 +59,7 @@ func TestAIQuestionUsesSelectedEvidenceAndOwnCredentials(t *testing.T) {
 	t.Setenv("CS2_AI_BASE_URL", "https://provider.invalid/v1")
 	_, h := testViewer(t)
 	input := map[string]any{"demoIds": []string{"sample"}, "baseUrl": provider.URL + "/v1/", "model": "local-test", "apiKey": "page-test-secret", "question": "看看这三回合"}
+	input["language"] = "en"
 	input["chartContext"] = chart
 	reply := postInsights(t, h, input)
 	if reply.Code != 200 || !strings.Contains(reply.Body.String(), "示例比赛的分析") || strings.Contains(reply.Body.String(), "secret") {

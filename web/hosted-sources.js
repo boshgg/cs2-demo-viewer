@@ -5,7 +5,7 @@
     let storage;
     try { storage = root.localStorage; } catch { /* Browser may disable persistence. */ }
     const nativeFetch = root.fetch.bind(root);
-    const base = (root.ReplayHostedBase || '/').replace(/\/$/, '');
+    const base = (root.ReplayServiceBase || '/').replace(/\/$/, '');
     const network = (url, opts) => nativeFetch(typeof url === 'string' && url.startsWith('/api/') ? base + url : url, opts);
     const sources = factory(network, root.ReplayOfflineStore, storage);
     root.ReplaySources = sources;

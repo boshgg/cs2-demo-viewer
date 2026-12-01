@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const statistics = require('../web/statistics.js');
 const library = require('../web/replay-library.js');
 const impact = require('../web/impact-core.js');
@@ -13,6 +14,35 @@ const impactNode = (root, suffix) => { const walk = node => [node, ...node.child
 const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(setImmediate); };
 const good = body => ({ ok: true, json: async () => body });
 const rejected = (error, status = 409) => ({ ok: false, status, json: async () => ({ error }) });
+test('English statistics localize report evidence while preserving demo, team and player identities', async () => {
+  const window = { ReplayEnglish: require('../web/locales/stats.en.json') };
+  const document = { documentElement: { lang: 'en' }, currentScript: { src: 'http://viewer.test/en/lang.js' }, addEventListener() {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/lang.js'), 'utf8'), { window, document, URL });
+  const data = {
+    name: '上半场.dem', teams: [{ label: '全起' }], halves: [{ label: '上半场' }],
+    rules: [{ code: 'full', label: '全起' }], warnings: ['道具字段缺失'],
+    rounds: [{ ct: { name: '全起', label: '全起', type: 'full', players: [
+      { name: '手枪局', reason: '持有 AK-47 · 护甲 100 · 余钱 $1200 · 2 颗道具' }
+    ] } }],
+    kills: [{ killer: '上半场', excludedReason: '冻结阶段击杀不计分' }],
+    impact: { rounds: [{ player: '玩家', reason: '回合胜负未知，不计综合影响' }] },
+  };
+  const { data: english } = await statistics.loadStatistics({ id: 'demo', status: 'ready' }, {
+    fetch: async () => good(data), i18n: window.ReplayI18n,
+  });
+  assert.equal(english.name, '上半场.dem');
+  assert.equal(english.teams[0].label, '全起');
+  assert.equal(english.halves[0].label, 'First half');
+  assert.deepEqual(english.rules[0], { code: 'full', label: 'Full buy' });
+  assert.equal(english.warnings[0], 'Missing grenade data');
+  assert.equal(english.rounds[0].ct.name, '全起');
+  assert.equal(english.rounds[0].ct.players[0].name, '手枪局');
+  assert.equal(english.rounds[0].ct.players[0].reason, 'Held: AK-47 · armor 100 · cash $1200 · 2 grenades');
+  assert.equal(english.kills[0].killer, '上半场');
+  assert.equal(english.kills[0].excludedReason, 'Freeze-time kills are excluded');
+  assert.equal(english.impact.rounds[0].player, '玩家');
+  assert.equal(english.impact.rounds[0].reason, 'Unknown round outcome. Impact excluded');
+});
 function fixture(id = 'match') {
   const player = (id, name) => ({ id, name, money: 150, armor: 100, weapon: 'AK-47', weaponClass: 'rifle', grenades: 3, inventory: [{ type: 'smoke', count: 1 }, { type: 'flash', count: 2 }], utilityReady: true, utilityReason: '余钱不足购买任何可携带道具', eco: false, reason: '主武器步枪，护甲完整' });
   const a = [player('p1', 'Alice'), player('p2', 'Bob')], b = [player('v1', 'Cathy'), player('v2', 'David')];

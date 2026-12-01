@@ -132,15 +132,23 @@ func apiError(w http.ResponseWriter, status int, message string) {
 
 func (a *app) handler() http.Handler {
 	mux := http.NewServeMux()
+	locale := newViewerLocale(a.assets)
+	serviceBase := "/"
+	if a.hosted != nil {
+		serviceBase = a.hosted.base
+	}
 	mux.HandleFunc("GET /offline-assets.json", func(w http.ResponseWriter, r *http.Request) {
 		if a.hosted == nil {
 			http.NotFound(w, r)
 			return
 		}
-		paths := []string{"./", "hosted-config.js"}
+		paths := []string{"./", "en/", "hosted-config.js", "en/hosted-config.js"}
 		err := fs.WalkDir(a.assets, ".", func(name string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
+			}
+			if name == "locales" {
+				return fs.SkipDir
 			}
 			if entry.IsDir() {
 				return nil
@@ -148,6 +156,9 @@ func (a *app) handler() http.Handler {
 			switch filepath.Ext(name) {
 			case ".html", ".js", ".css", ".wasm", ".png", ".svg", ".webp", ".json":
 				paths = append(paths, name)
+				if strings.HasSuffix(name, ".html") || localizedScript(name) {
+					paths = append(paths, "en/"+name)
+				}
 			}
 			return nil
 		})
@@ -160,13 +171,13 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("GET /hosted-config.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		base := "/"
-		if a.hosted != nil {
-			base = a.hosted.base
+		base := serviceBase
+		if r.Context().Value(localeContextKey{}) == "en" {
+			base += "en/"
 		}
-		fmt.Fprintf(w, "window.ReplayHosted=%t;window.ReplayHostedBase=%q;", a.hosted != nil, base)
+		fmt.Fprintf(w, "window.ReplayHosted=%t;window.ReplayHostedBase=%q;window.ReplayServiceBase=%q;", a.hosted != nil, base, serviceBase)
 		if a.hosted != nil {
-			fmt.Fprintf(w, "if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register(%q,{updateViaCache:'none'}).catch(()=>{}));", base+"offline-shell.js")
+			fmt.Fprintf(w, "if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register(%q,{updateViaCache:'none'}).catch(()=>{}));", serviceBase+"offline-shell.js")
 		}
 	})
 	// Previously installed workers can still be registered with an old ?v= URL.
@@ -210,8 +221,12 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("GET /api/demos/{id}", a.result)
 	mux.HandleFunc("DELETE /api/demos/{id}", a.remove)
 	mux.HandleFunc("GET /api/maps/{map}", a.mapInfo)
-	mux.HandleFunc("GET /api/sample", func(w http.ResponseWriter, r *http.Request) { jsonResponse(w, 200, sampleDemo()) })
-	mux.HandleFunc("GET /api/sample/analysis", func(w http.ResponseWriter, r *http.Request) { jsonResponse(w, 200, BuildAnalysis(sampleDemo())) })
+	mux.HandleFunc("GET /api/sample", func(w http.ResponseWriter, r *http.Request) {
+		jsonResponse(w, 200, sampleDemoForLanguage(r.URL.Query().Get("lang")))
+	})
+	mux.HandleFunc("GET /api/sample/analysis", func(w http.ResponseWriter, r *http.Request) {
+		jsonResponse(w, 200, BuildAnalysis(sampleDemoForLanguage(r.URL.Query().Get("lang"))))
+	})
 	files := http.FileServer(http.FS(a.assets))
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/")
@@ -224,15 +239,34 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-cache")
-		if a.hosted != nil && strings.HasSuffix(path, ".html") {
+		english := r.Context().Value(localeContextKey{}) == "en"
+		if strings.HasSuffix(path, ".html") || (english && localizedScript(path)) {
 			page, err := fs.ReadFile(a.assets, path)
 			if err != nil {
 				http.NotFound(w, r)
 				return
 			}
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			prefix := a.hosted.base
-			_, _ = io.WriteString(w, strings.NewReplacer(`href="/`, `href="`+prefix, `src="/`, `src="`+prefix).Replace(string(page)))
+			source := string(page)
+			prefix := serviceBase
+			if english {
+				prefix += "en/"
+			}
+			if strings.HasSuffix(path, ".html") {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				if english {
+					source = strings.Replace(source, `lang="zh-CN"`, `lang="en"`, 1)
+				}
+				source = strings.NewReplacer(`href="/`, `href="`+prefix, `src="/`, `src="`+prefix).Replace(source)
+			} else {
+				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+			}
+			if english && path == "lang.js" {
+				fmt.Fprintf(w, "window.ReplayEnglish=%s;\n", locale.catalog)
+			} else if english && path != "icons.js" {
+				source = locale.source(path, source)
+				source = strings.ReplaceAll(source, "'zh-CN'", "'en-US'")
+			}
+			_, _ = io.WriteString(w, source)
 			return
 		}
 		// Embedded files have no modification time. A version validator avoids
@@ -241,6 +275,22 @@ func (a *app) handler() http.Handler {
 		files.ServeHTTP(w, r)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/en" {
+			target := *r.URL
+			target.Path = serviceBase + "en/"
+			http.Redirect(w, r, target.String(), http.StatusMovedPermanently)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/en/") {
+			path := strings.TrimPrefix(r.URL.Path, "/en/")
+			if (path != "" && !fs.ValidPath(path)) || path == "api" || strings.HasPrefix(path, "api/") {
+				http.NotFound(w, r)
+				return
+			}
+			r = r.Clone(context.WithValue(r.Context(), localeContextKey{}, "en"))
+			r.URL.Path = "/" + path
+			r.URL.RawPath = ""
+		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		imageSources := "'self' data:"

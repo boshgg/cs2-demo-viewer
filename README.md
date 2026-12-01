@@ -1,5 +1,7 @@
 # CS2 Replay — 本地 2D Demo 查看器
 
+顶部导航可切换简体中文和 English。语言偏好保存在当前浏览器。Choose **English** in the top bar for match replay, map analysis, statistics and AI review, or [open the English viewer](https://boshgg.com/viewer/en/).
+
 选择存放 CS2 `.dem` 录像或 `.zip` 压缩包的文件夹（默认使用安装目录下的 `demo`），从 **本地录像库** 选一场回放玩家站位、道具与交锋，或选多场加入 **多 Demo 分析工作台** 汇总热力图与道具投法。支持回合经济、跨 Demo 玩家击杀分析、递归扫描、内容去重和按需解析；v4.1.0 新增死亡扣分与综合影响分，逐次展示计算依据，并提供每回合比较基准。基于 [demoinfocs-golang v5.3.0](https://github.com/markus-wa/demoinfocs-golang/releases/tag/v5.3.0)，网页、地图和解析器均在本机运行，不需要账号、CS2 客户端、REA 或云端服务。
 
 ![密集站位与装备标签预览](docs/viewer-v3.1-preview.jpg)

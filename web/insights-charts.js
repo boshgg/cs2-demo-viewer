@@ -21,7 +21,7 @@
     return maps.get(name);
   }
   function background(path) {
-    const base = (window.ReplayHostedBase || '/').replace(/\/$/, '');
+    const base = (window.ReplayServiceBase || '/').replace(/\/$/, '');
     if (typeof path !== 'string' || !path.startsWith(base + '/maps/') || !/^[\w.-]+\.png$/.test(path.slice(base.length + 6))) return Promise.resolve(null);
     if (!images.has(path)) images.set(path, new Promise(resolve => {
       const image = new Image();

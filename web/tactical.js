@@ -224,7 +224,7 @@ window.TacticalSearch = {
     }
     async function queryDemo(id, query, signal) {
       const url =
-        id === 'sample' ? '/api/sample/tactics' : '/api/demos/' + encodeURIComponent(id) + '/tactics';
+        id === 'sample' ? '/api/sample/tactics' + (window.ReplayI18n?.sampleQuery || '') : '/api/demos/' + encodeURIComponent(id) + '/tactics';
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

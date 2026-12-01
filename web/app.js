@@ -60,6 +60,7 @@
   const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
   const finite = (n) => Number.isFinite(n);
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const serverText = value => window.ReplayI18n?.exact(value) ?? value;
   function error(message) { $('error-text').textContent = message; $('error-box').hidden = false; }
   function clearError() { $('error-box').hidden = true; }
   function setLoading(loading, message = '', progress = 0) {
@@ -74,7 +75,7 @@
   }
   async function json(response) {
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error || body.message || `本地服务返回错误（${response.status}）`);
+    if (!response.ok) throw new Error(serverText(body.error || body.message) || `本地服务返回错误（${response.status}）`);
     return body;
   }
   async function discardJob(id) {
@@ -131,7 +132,7 @@
       while (generation === state.generation) {
         const status = await json(await fetch(`/api/demos/${encodeURIComponent(result.id)}/status`, { cache: 'no-store', signal }));
         if (generation !== state.generation) return;
-        if (status.status === 'error') throw new Error(status.error || status.message || 'Demo 解析失败，请检查文件是否完整。');
+        if (status.status === 'error') throw new Error(serverText(status.error || status.message) || 'Demo 解析失败，请检查文件是否完整。');
         if (status.status === 'ready') {
           setLoading(true, '解析完成，正在载入回放…', 1);
           const data = await json(await fetch(`/api/demos/${encodeURIComponent(result.id)}`, { signal }));
@@ -141,7 +142,7 @@
           if (generation === state.generation) setDemoQuery(result.id);
           return;
         }
-        setLoading(true, status.message || (status.status === 'queued' ? '正在排队等待解析…' : '提取玩家位置与回合数据…'), Number(status.progress) || 0);
+        setLoading(true, serverText(status.message) || (status.status === 'queued' ? '正在排队等待解析…' : '提取玩家位置与回合数据…'), Number(status.progress) || 0);
         await sleep(650);
       }
     } catch (err) {
@@ -160,7 +161,7 @@
     $('loading-title').textContent = '正在载入交互示例';
     setLoading(true, '示例是合成数据，用于体验播放操作。');
     try {
-      const data = await json(await fetch('/api/sample', { signal }));
+      const data = await json(await fetch('/api/sample' + (window.ReplayI18n?.sampleQuery || ''), { signal }));
       if (generation !== state.generation) return;
       data.synthetic = true;
       await loadDemo(data, generation, signal);
@@ -182,7 +183,7 @@
     try {
       const result = await window.ReplayLibrary.loadReplay(demo.id, {
         signal, isCurrent: () => generation === state.generation,
-        onProgress: status => { if (generation === state.generation) setLoading(true, status.message || (status.status === 'queued' ? '所选录像正在等待解析…' : '正在提取所选录像的玩家位置与回合…'), Number(status.progress) || 0); },
+        onProgress: status => { if (generation === state.generation) setLoading(true, serverText(status.message) || (status.status === 'queued' ? '所选录像正在等待解析…' : '正在提取所选录像的玩家位置与回合…'), Number(status.progress) || 0); },
       });
       if (generation !== state.generation) return;
       await loadDemo(result.data, generation, signal);
@@ -220,7 +221,7 @@
     $('loading-title').textContent = '正在恢复比赛';
     setLoading(true, '从本机缓存载入上次导入的 Demo…');
     try {
-      const response = await fetch(id === 'sample' ? '/api/sample' : `/api/demos/${encodeURIComponent(id)}`, { signal });
+      const response = await fetch(id === 'sample' ? '/api/sample' + (window.ReplayI18n?.sampleQuery || '') : `/api/demos/${encodeURIComponent(id)}`, { signal });
       if (generation !== state.generation) return;
       if (response.status === 409) {
         await openLibraryDemo({ id }, params);
@@ -243,7 +244,7 @@
     if (!Array.isArray(data.frames) || !data.frames.length) throw new Error('Demo 中没有可回放的玩家帧。');
     if (!data.frames.every((frame, i) => finite(frame.t) && (!i || frame.t >= data.frames[i - 1].t))) throw new Error('Demo 的时间数据不完整，无法建立回放。');
     state.data = data;
-    const analysisLink = document.querySelector('a[href^="/analysis.html"]');
+    const analysisLink = document.querySelector('.app-nav a[href$="/analysis.html"]');
     if (analysisLink) analysisLink.href = data.synthetic ? './analysis.html' : `./analysis.html?demo=${encodeURIComponent(data.id)}`;
     const statisticsLink = $('statistics-link');
     if (statisticsLink) statisticsLink.href = data.synthetic ? './statistics.html' : `./statistics.html?demo=${encodeURIComponent(data.id)}`;
@@ -312,7 +313,7 @@
     await loadMap(data.map, generation, signal);
     if (generation !== state.generation) return;
     radar.reset();
-    const warnings = (data.warnings || []).filter(Boolean);
+    const warnings = (data.warnings || []).filter(Boolean).map(serverText);
     $('warning-box').textContent = warnings.join('；');
     $('warning-box').hidden = !warnings.length;
     state.controller = null;
@@ -490,6 +491,15 @@
     requestAnimationFrame(loop);
   }
   renderEmptyRosters();
+  document.addEventListener('viewer-language-change', event => {
+    if (!state.data) return;
+    const params = event.detail.searchParams;
+    params.set('demo', state.data.synthetic ? 'sample' : state.data.id);
+    params.set('t', state.t.toFixed(3));
+    const round = currentRound();
+    if (round) params.set('round', round.number);
+    params.delete('utility');
+  });
   new ResizeObserver(resize).observe($('map-stage'));
   requestAnimationFrame(loop);
   window.ReplayLibrary.create({ onSelect: demo => { void openLibraryDemo(demo); }, onOpen: () => { setPlaying(false); updateUI(true); } });

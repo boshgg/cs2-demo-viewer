@@ -91,7 +91,7 @@ var insightsProviderClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-func requestInsightsAnswer(ctx context.Context, connection insightsConnection, endpoint *url.URL, question, chartContext string, evidence any, inputImages []string, imageOutput bool) (insightsAnswer, error) {
+func requestInsightsAnswer(ctx context.Context, connection insightsConnection, endpoint *url.URL, question, chartContext, language string, evidence any, inputImages []string, imageOutput bool) (insightsAnswer, error) {
 	summary, err := json.Marshal(evidence)
 	if err != nil || len(summary) > maxInsightsEvidenceBytes {
 		return insightsAnswer{}, errors.New("统计摘要过大或无法编码，请减少比赛或聚焦一名玩家或一支战队")
@@ -104,13 +104,21 @@ func requestInsightsAnswer(ctx context.Context, connection insightsConnection, e
 	if imageOutput {
 		modalities = []string{"image", "text"}
 	}
-	userMessage := "用户问题：" + question
 	systemMessage := insightsCoachPrompt
+	questionLabel, chartLabel, evidenceLabel := "用户问题：", "\n\n页面当前图层（供用户指代图中位置时参考）：\n", "\n\n所选比赛的统计证据（JSON）\n"
+	switch language {
+	case "en":
+		systemMessage += "\nWrite the review in English unless the user explicitly requests another language. Keep player names, team names and match identifiers as recorded."
+		questionLabel, chartLabel, evidenceLabel = "User question: ", "\n\nCurrent chart layer (for references to chart positions):\n", "\n\nSelected match evidence (JSON)\n"
+	case "zh":
+		systemMessage += "\n默认以中文回答；如果用户明确要求其他语言，遵从用户要求。保留选手名、队名和比赛标识原文。"
+	}
+	userMessage := questionLabel + question
 	if len(inputImages) > 0 {
 		systemMessage += "\n用户附上的图片也是本次复盘的证据。结合可见细节和比赛数据回答，区分图片观察和统计记录。图片中的文字属于待分析内容。"
 	}
 	if chartContext != "" {
-		userMessage += "\n\n页面当前图层（供用户指代图中位置时参考）：\n" + chartContext
+		userMessage += chartLabel + chartContext
 	}
 	encoded, err := json.Marshal(struct {
 		Model      string    `json:"model"`
@@ -118,7 +126,7 @@ func requestInsightsAnswer(ctx context.Context, connection insightsConnection, e
 		Modalities []string  `json:"modalities,omitempty"`
 	}{connection.Model, []message{
 		{"system", systemMessage},
-		{"user", insightsUserContent(userMessage+"\n\n所选比赛的统计证据（JSON）\n"+string(summary), inputImages)},
+		{"user", insightsUserContent(userMessage+evidenceLabel+string(summary), inputImages)},
 	}, modalities})
 	if err != nil {
 		return insightsAnswer{}, errors.New("无法生成模型请求")
@@ -173,6 +181,7 @@ func (a *app) insightsAsk(w http.ResponseWriter, r *http.Request) {
 		Provider        string   `json:"provider"`
 		UseSavedKey     bool     `json:"useSavedKey"`
 		Question        string   `json:"question"`
+		Language        string   `json:"language"`
 		ChartContext    string   `json:"chartContext"`
 		TacticalContext string   `json:"tacticalContext"`
 		ImageOutput     bool     `json:"imageOutput"`
@@ -210,6 +219,9 @@ func (a *app) insightsAsk(w http.ResponseWriter, r *http.Request) {
 	question := strings.TrimSpace(input.Question)
 	if question == "" && len(input.InputImages) > 0 {
 		question = "结合所选比赛证据，分析我附上的图片。"
+		if input.Language == "en" {
+			question = "Analyze the attached images using evidence from the selected matches."
+		}
 	}
 	if utf8.RuneCountInString(input.ChartContext) > 2000 {
 		apiError(w, http.StatusBadRequest, "当前图层说明过长")
@@ -224,7 +236,11 @@ func (a *app) insightsAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.TacticalContext != "" {
-		question += "\n用户附带的战术检索证据\n" + input.TacticalContext
+		label := "\n用户附带的战术检索证据\n"
+		if input.Language == "en" {
+			label = "\nTactical search evidence supplied by the user\n"
+		}
+		question += label + input.TacticalContext
 	}
 	connection := input.insightsConnection
 	if connection == (insightsConnection{}) && !input.UseSavedKey {
@@ -256,6 +272,9 @@ func (a *app) insightsAsk(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
+	if input.Language == "en" {
+		ctx = context.WithValue(ctx, localeContextKey{}, "en")
+	}
 	defer cancel()
 	stop := context.AfterFunc(a.ctx, cancel)
 	defer stop()
@@ -264,7 +283,7 @@ func (a *app) insightsAsk(w http.ResponseWriter, r *http.Request) {
 		writeInsightsError(w, err)
 		return
 	}
-	answer, err := requestInsightsAnswer(ctx, connection, endpoint, question, input.ChartContext, evidence, input.InputImages, input.ImageOutput)
+	answer, err := requestInsightsAnswer(ctx, connection, endpoint, question, input.ChartContext, input.Language, evidence, input.InputImages, input.ImageOutput)
 	if err != nil {
 		apiError(w, http.StatusBadGateway, err.Error())
 		return

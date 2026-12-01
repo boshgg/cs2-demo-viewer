@@ -5,9 +5,10 @@
   else root.ReplayLibrary = api;
 })(typeof window === 'object' ? window : globalThis, function () {
   'use strict';
+  const serverText = value => globalThis.ReplayI18n?.exact(value) ?? value;
   async function json(response) {
     const body = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(body.error || body.message || `本地服务返回错误（${response.status}）`);
+    if (!response.ok) throw new Error(serverText(body.error || body.message) || `本地服务返回错误（${response.status}）`);
     return body;
   }
   function stopped(options) {
@@ -32,7 +33,7 @@
     if (!selected.id) throw new Error('本地录像库没有返回任务编号，请刷新后重试。');
     let status = selected;
     while (status.status !== 'ready') {
-      if (status.status === 'error') throw new Error(status.error || status.message || '录像解析失败，请检查文件是否完整。');
+      if (status.status === 'error') throw new Error(serverText(status.error || status.message) || '录像解析失败，请检查文件是否完整。');
       options.onProgress?.(status);
       status = await json(await fetcher(`/api/demos/${encodeURIComponent(selected.id)}/status`, { cache: 'no-store', signal: options.signal }));
       stopped(options);
@@ -249,7 +250,7 @@
         $('replay-library-directory').textContent = info.directory || '本地录像文件夹';
         $('replay-library-directory').title = info.directory || '';
         const errors = Array.isArray(info.result?.errors) ? info.result.errors : [];
-        $('replay-library-message').textContent = scanning ? '正在扫描文件夹及所有子文件夹，校验并合并相同录像…' : errors.length ? errors.map(item => typeof item === 'string' ? item : item.message || item.error || '读取失败').join('；') : '只在选择后解析；已有缓存直接载入，其他录像不会自动解析。';
+        $('replay-library-message').textContent = scanning ? '正在扫描文件夹及所有子文件夹，校验并合并相同录像…' : errors.length ? errors.map(item => typeof item === 'string' ? serverText(item) : serverText(item.message || item.error) || '读取失败').join('；') : '只在选择后解析；已有缓存直接载入，其他录像不会自动解析。';
         $('replay-library-message').classList.toggle('is-error', errors.length > 0);
         if (info.identityMessage) $('replay-library-message').textContent += ' ' + info.identityMessage;
       } catch (error) {

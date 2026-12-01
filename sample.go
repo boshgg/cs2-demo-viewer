@@ -9,13 +9,24 @@ import (
 // Synthetic fixture: explicitly labeled in both the API and the interface.
 // Its paths and effects exercise the viewer; they are not a recorded match.
 func sampleDemo() *DemoData {
-	d := &DemoData{ID: "sample", Name: "交互示例 · 非真实比赛", Map: "de_mirage", TickRate: 64, Duration: 105, SampleRate: 12, Synthetic: true, Players: []PlayerInfo{}, Rounds: []Round{}, Frames: []Frame{}, Events: []Event{}, Shots: []Shot{}, Damage: []DamageEvent{}, Utilities: []Utility{}, Warnings: []string{"这是人工生成的交互示例，玩家路线、伤害、道具轨迹、开火和火焰位置均为演示数据。"}}
+	return sampleDemoForLanguage("")
+}
+
+func sampleDemoForLanguage(language string) *DemoData {
+	label := func(chinese, english string) string {
+		if language == "en" {
+			return english
+		}
+		return chinese
+	}
+	prefix := label("示例", "Sample")
+	d := &DemoData{ID: "sample", Name: label("交互示例 · 非真实比赛", "Interactive sample · Synthetic match"), Map: "de_mirage", TickRate: 64, Duration: 105, SampleRate: 12, Synthetic: true, Players: []PlayerInfo{}, Rounds: []Round{}, Frames: []Frame{}, Events: []Event{}, Shots: []Shot{}, Damage: []DamageEvent{}, Utilities: []Utility{}, Warnings: []string{label("这是人工生成的交互示例，玩家路线、伤害、道具轨迹、开火和火焰位置均为演示数据。", "This interactive sample uses synthetic player routes, damage, grenade trajectories, shots and fire positions.")}}
 	for i := 0; i < 10; i++ {
 		team := 2
 		if i >= 5 {
 			team = 3
 		}
-		d.Players = append(d.Players, PlayerInfo{ID: fmt.Sprint(i), Name: fmt.Sprintf("示例 %s %d", map[int]string{2: "T", 3: "CT"}[team], i%5+1), Team: team})
+		d.Players = append(d.Players, PlayerInfo{ID: fmt.Sprint(i), Name: fmt.Sprintf("%s %s %d", prefix, map[int]string{2: "T", 3: "CT"}[team], i%5+1), Team: team})
 	}
 	for r := 0; r < 3; r++ {
 		base := float64(r * 35)
@@ -30,7 +41,7 @@ func sampleDemo() *DemoData {
 		if r >= 2 {
 			tScore = 2
 		}
-		d.Rounds = append(d.Rounds, Round{Number: r + 1, Start: base, End: base + 35, FreezeEnd: base + 3, EndedAt: base + 32, Winner: winner, Reason: "交互示例", CTScore: ctScore, TScore: tScore, TimeLimit: 32})
+		d.Rounds = append(d.Rounds, Round{Number: r + 1, Start: base, End: base + 35, FreezeEnd: base + 3, EndedAt: base + 32, Winner: winner, Reason: label("交互示例", "Interactive sample"), CTScore: ctScore, TScore: tScore, TimeLimit: 32})
 		for k := 0; k < 5; k++ {
 			phase := float64(15 + k*4)
 			killer, victim := d.Players[attackingOffset+k], d.Players[victimOffset+k]
@@ -52,9 +63,9 @@ func sampleDemo() *DemoData {
 			}
 			d.Events = append(d.Events, event)
 		}
-		d.Events = append(d.Events, Event{T: base + 20, Round: r + 1, Type: "bomb_planted", Owner: d.Players[4].Name, OwnerID: d.Players[4].ID, Team: 2, Site: "A", Text: "炸弹已安放"}, Event{T: base + 32, Round: r + 1, Type: "round_end", Text: "示例回合结束"})
+		d.Events = append(d.Events, Event{T: base + 20, Round: r + 1, Type: "bomb_planted", Owner: d.Players[4].Name, OwnerID: d.Players[4].ID, Team: 2, Site: "A", Text: label("炸弹已安放", "Bomb planted")}, Event{T: base + 32, Round: r + 1, Type: "round_end", Text: label("示例回合结束", "Sample round ended")})
 		if r == 1 {
-			d.Events = append(d.Events, Event{T: base + 32, Round: r + 1, Type: "bomb_defused", Text: "炸弹已拆除"})
+			d.Events = append(d.Events, Event{T: base + 32, Round: r + 1, Type: "bomb_defused", Text: label("炸弹已拆除", "Bomb defused")})
 		}
 		// Smoke reaches the molotov at 11 seconds, ending fire immediately.
 		// This also exercises effect removal and seeking backwards.
@@ -102,7 +113,7 @@ func sampleDemo() *DemoData {
 			r = 2
 		}
 		phase := t - float64(r*35)
-		f := Frame{T: rounded(t), Round: r + 1, CTName: "示例 CT", TName: "示例 T", Players: []PlayerFrame{}, Grenades: []Grenade{}}
+		f := Frame{T: rounded(t), Round: r + 1, CTName: prefix + " CT", TName: prefix + " T", Players: []PlayerFrame{}, Grenades: []Grenade{}}
 		if r >= 1 {
 			f.TScore = 1
 		}
