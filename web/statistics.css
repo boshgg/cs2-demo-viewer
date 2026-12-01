@@ -27,3 +27,7 @@
 .team-economy-panel td[data-metric=longGun] { border-inline-start: 1px solid var(--border); }
 .team-economy-panel tbody + tbody { border-top: 2px solid #344955; }
 .team-economy-method { margin: 10px 0 0; }
+
+.postplant-panel details{padding:.55rem .7rem;border-bottom:1px solid var(--border, #34424d)}
+.postplant-panel summary{cursor:pointer}
+.postplant-panel li{margin:.4rem 0}

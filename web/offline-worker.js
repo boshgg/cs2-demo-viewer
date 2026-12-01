@@ -41,7 +41,7 @@ self.onmessage = async ({ data }) => {
   busy = true;
   try {
     const { type, file, id, member } = data;
-    if (!(file instanceof Blob) || !['list', 'fingerprint', 'parse', 'evidence'].includes(type)) throw new Error('无效的离线录像请求。');
+    if (!(file instanceof Blob) || !['list', 'fingerprint', 'parse', 'evidence', 'derive'].includes(type)) throw new Error('无效的离线录像请求。');
     const name = data.name || file.name || '';
     const archive = /\.zip$/i.test(file.name || name);
     if (type === 'list' && !archive) throw new Error('请选择含有 Demo 的 ZIP 文件。');
@@ -49,11 +49,11 @@ self.onmessage = async ({ data }) => {
     const parse = await (parser ??= loadParser());
     const fields = {};
     const metadata = {};
-    const jsonBytes = data.encoding === 'json-bytes' && type === 'parse';
+    const jsonBytes = data.encoding === 'json-bytes' && (type === 'parse' || type === 'derive');
     const decoder = new TextDecoder();
     let lastProgress = -1;
     const error = parse({
-      archive, list: type === 'list', fingerprint: type === 'fingerprint', evidence: type === 'evidence', id: id || '', member: member || '', name,
+      archive, list: type === 'list', fingerprint: type === 'fingerprint', evidence: type === 'evidence', derived:type === 'derive' ? data.part : '', id: id || '', member: member || '', name,
       team: data.team || '', playerId: data.playerId || '',
       size: file.size, read: chunkReader(file),
       send(key, bytes) { fields[key] = jsonBytes ? bytes : JSON.parse(decoder.decode(bytes)); },
@@ -69,7 +69,7 @@ self.onmessage = async ({ data }) => {
     if (error) throw new Error(error);
     if (type === 'list' || type === 'fingerprint') self.postMessage({ type, members: fields.members });
     else if (type === 'evidence') self.postMessage({ type, id, ...fields });
-    else self.postMessage({ type: 'result', id, ...metadata, ...fields },
+    else self.postMessage({ type: type === 'derive' ? type : 'result', id, ...metadata, ...fields },
       jsonBytes ? Object.values(fields).map(bytes => bytes.buffer) : []);
   } catch (error) {
     if (typeof self.parseBrowserDemo !== 'function') parser = null;

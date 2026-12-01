@@ -183,7 +183,10 @@
       panel.hidden = reports.length === 0;
       const teams = teamEconomy.summarize(reports);
       const sideRows = state.side === 'all' ? teams : teamEconomy.summarize(reports, { side: state.side });
-      const renderTable = () => teamEconomyUI.render(doc, $('multi-team-economy-result'), sideRows.filter(team => teamIsSelected(team.key)), { side: state.side });
+      const renderTable = () => {
+        teamEconomyUI.render(doc, $('multi-team-economy-result'), sideRows.filter(team => teamIsSelected(team.key)), { side: state.side });
+        win.ReplayPostPlant?.render(doc, $('multi-postplant'), reports, { side:state.side, selected:teamIsSelected }, replay);
+      };
       const list = $('multi-team-economy-teams');
       list.replaceChildren();
       for (const team of teams) {

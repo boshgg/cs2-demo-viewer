@@ -4,6 +4,7 @@
   if (!window.ReplayHosted) return;
   const workerURL = new URL('./offline-worker.js', document.currentScript.src);
   const pending = new Map();
+  const derivedVersions = {statistics:1};
   const parts = ['replay', 'analysis', 'statistics'];
   let dbPromise, queue = Promise.resolve();
 
@@ -119,7 +120,7 @@
         const result = await callWorker({type:'parse',file,id:info.id,name:info.name,member,encoding:'json-bytes'}, controller.signal,
           value => { info.progress = value; });
         controller.signal.throwIfAborted();
-        const ready = {...info,map:result.map || '',status:'ready',progress:1,message:'已保存在此浏览器'};
+        const ready = {...info,derivedVersions:{...derivedVersions},map:result.map || '',status:'ready',progress:1,message:'已保存在此浏览器'};
         await transaction(['catalog',...parts],'readwrite',tx=>{
           for (const part of parts) tx.objectStore(part).put(asBlob(result[part]),info.id);
           const store = tx.objectStore('catalog'), previous = store.get(info.id);
@@ -198,6 +199,21 @@
       return new Response(null,{status:204});
     }
     if (method==='GET' && group==='demos' && (!operation || parts.includes(operation))) {
+      if (row.status === 'ready' && derivedVersions[operation] && row.derivedVersions?.[operation] !== derivedVersions[operation]) {
+        const file = await read('replay',id);
+        if (!file) return error('本机回放缓存缺失，请重新导入录像',409);
+        const result = await callWorker({type:'derive', id, file, part:operation, encoding:'json-bytes'},opts.signal);
+        const blob = asBlob(result[operation]);
+        await transaction(['catalog',operation],'readwrite', tx => {
+          const catalog = tx.objectStore('catalog'), existing = catalog.get(id);
+          existing.onsuccess = () => {
+            if (!existing.result) return;
+            tx.objectStore(operation).put(blob,id);
+            catalog.put({...existing.result,derivedVersions:{...existing.result.derivedVersions,[operation]:derivedVersions[operation]}},id);
+          };
+        });
+        return new Response(blob,{headers:{'Content-Type':'application/json'}});
+      }
       const blob=await read(operation || 'replay',id);
       return blob ? new Response(blob,{headers:{'Content-Type':'application/json'}}) : error('请等待本机解析完成',409);
     }

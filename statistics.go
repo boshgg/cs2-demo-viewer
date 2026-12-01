@@ -85,17 +85,18 @@ type StatisticsGroup struct {
 	Players []StatisticsPlayer `json:"players"`
 }
 type StatisticsRound struct {
-	Number     int                `json:"number"`
-	Start      float64            `json:"start"`
-	End        float64            `json:"end"`
-	FreezeEnd  float64            `json:"freezeEnd"`
-	Half       int                `json:"half"`
-	HalfSource string             `json:"halfSource"`
-	Pistol     bool               `json:"pistol"`
-	CT         TeamEconomy        `json:"ct"`
-	T          TeamEconomy        `json:"t"`
-	Summary    StatisticsSummary  `json:"summary"`
-	Players    []StatisticsPlayer `json:"players"`
+	PostPlant  *StatisticsPostPlant `json:"postPlant,omitempty"`
+	Number     int                  `json:"number"`
+	Start      float64              `json:"start"`
+	End        float64              `json:"end"`
+	FreezeEnd  float64              `json:"freezeEnd"`
+	Half       int                  `json:"half"`
+	HalfSource string               `json:"halfSource"`
+	Pistol     bool                 `json:"pistol"`
+	CT         TeamEconomy          `json:"ct"`
+	T          TeamEconomy          `json:"t"`
+	Summary    StatisticsSummary    `json:"summary"`
+	Players    []StatisticsPlayer   `json:"players"`
 }
 type KillScore struct {
 	Index                int      `json:"index"`
@@ -812,6 +813,10 @@ func BuildStatistics(d *DemoData) *StatisticsDemo {
 			break
 		}
 	}
+	roundEvents := make(map[int][]Event)
+	for _, event := range d.Events {
+		roundEvents[event.Round] = append(roundEvents[event.Round], event)
+	}
 	halfSeen := map[int]bool{}
 	roundIndex := map[int]int{}
 	for _, r := range rounds {
@@ -843,7 +848,7 @@ func BuildStatistics(d *DemoData) *StatisticsDemo {
 		}
 		halfSeen[half] = true
 		roundIndex[r.Number] = len(out.Rounds)
-		out.Rounds = append(out.Rounds, StatisticsRound{Number: r.Number, Start: r.Start, End: r.End, FreezeEnd: r.FreezeEnd, Half: half, HalfSource: halfSource, Pistol: pistol, CT: statisticsEconomy(s, 3, pistol, names, teamAt[r.Number][3]), T: statisticsEconomy(s, 2, pistol, names, teamAt[r.Number][2]), Players: []StatisticsPlayer{}})
+		out.Rounds = append(out.Rounds, StatisticsRound{PostPlant: statisticsPostPlant(r, roundEvents[r.Number], frames[r.Number], s), Number: r.Number, Start: r.Start, End: r.End, FreezeEnd: r.FreezeEnd, Half: half, HalfSource: halfSource, Pistol: pistol, CT: statisticsEconomy(s, 3, pistol, names, teamAt[r.Number][3]), T: statisticsEconomy(s, 2, pistol, names, teamAt[r.Number][2]), Players: []StatisticsPlayer{}})
 	}
 	for index, e := range d.Events {
 		if e.Type != "kill" && e.Type != "death" {

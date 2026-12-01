@@ -100,13 +100,16 @@ func processBrowserFile(req js.Value) error {
 		return errors.New("所选文件为空")
 	}
 	var src io.Reader = io.NewSectionReader(file, 0, size)
-	if req.Get("evidence").Bool() {
+	if req.Get("evidence").Bool() || req.Get("derived").String() == "statistics" {
 		var replay DemoData
 		if err := json.NewDecoder(src).Decode(&replay); err != nil {
 			return errors.New("浏览器中的回放数据不完整，请重新导入该录像")
 		}
 		if replay.ID != req.Get("id").String() {
 			return errors.New("浏览器回放与所选录像不匹配")
+		}
+		if req.Get("derived").String() == "statistics" {
+			return sendOfflineJSON(send, "statistics", BuildStatistics(&replay))
 		}
 		scope := insightsRequest{Team: req.Get("team").String(), PlayerID: req.Get("playerId").String()}
 		stats := BuildStatistics(&replay)
