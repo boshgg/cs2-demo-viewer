@@ -16,12 +16,14 @@ import (
 var errAnalysisUpgradeStale = errors.New("analysis upgrade revision is no longer current")
 
 type analysisTimingReplay struct {
-	ID            string    `json:"id"`
-	Map           string    `json:"map"`
-	Rounds        []Round   `json:"rounds"`
-	Utilities     []Utility `json:"utilities"`
-	Events        []Event   `json:"events"`
-	FramesPresent bool      `json:"-"`
+	ReadFlashDamage bool          `json:"-"`
+	Damage          []DamageEvent `json:"-"`
+	ID              string        `json:"id"`
+	Map             string        `json:"map"`
+	Rounds          []Round       `json:"rounds"`
+	Utilities       []Utility     `json:"utilities"`
+	Events          []Event       `json:"events"`
+	FramesPresent   bool          `json:"-"`
 }
 
 type analysisUpgradeSnapshot struct {
@@ -97,7 +99,7 @@ const analysisTimingUnavailableWarning = "道具投掷时机暂无法从完整�
 const analysisSummaryReadLimit int64 = 256 << 20
 
 type utilityUpgradeFields struct {
-	timing, plant, weapon bool
+	timing, plant, weapon, flash bool
 }
 
 // Update only the requested utility fields, preserving existing measurements
@@ -113,7 +115,11 @@ func patchAnalysisUtilities(summary map[string]json.RawMessage, replay *analysis
 	observed := map[string]Utility{}
 	ambiguous := map[string]bool{}
 	var phases *analysisPlantPhases
+	var flashEffects map[string]*AnalysisFlashEffect
 	if replay != nil {
+		if fields.flash {
+			flashEffects = analysisFlashEffects(replay.Rounds, replay.Utilities, replay.Events, replay.Damage)
+		}
 		rounds = analysisTimingRounds(replay.Rounds)
 		if fields.plant {
 			phases = newAnalysisPlantPhases(replay.Rounds, replay.Events, analysisWindows(replay.Rounds))
@@ -155,6 +161,7 @@ func patchAnalysisUtilities(summary map[string]json.RawMessage, replay *analysis
 		var elapsed *float64
 		source, phase := "unknown", "unknown"
 		bestWeapon := ""
+		var effect *AnalysisFlashEffect
 		if err := json.Unmarshal(body, &previous); err == nil {
 			original, found := observed[previous.ID]
 			when := original.Detonate
@@ -162,6 +169,9 @@ func patchAnalysisUtilities(summary map[string]json.RawMessage, replay *analysis
 				when = original.Start
 			}
 			if found && previous.ID != "" && !ambiguous[previous.ID] && previous.ThrowObserved == original.ThrowObserved && previous.Round == original.Round && previous.Type == original.Type && previous.Time != nil && *previous.Time == when {
+				if id, _ := analysisPlayerID(replay.ID, original.OwnerID); id == previous.PlayerID && original.Type == "flash" {
+					effect = flashEffects[original.ID]
+				}
 				if fields.timing && original.ThrowObserved {
 					elapsed, source = analysisUtilityTiming(original, rounds)
 				}
@@ -173,6 +183,13 @@ func patchAnalysisUtilities(summary map[string]json.RawMessage, replay *analysis
 						bestWeapon = weapons.name(original.Round, original.OwnerID)
 					}
 				}
+			}
+		}
+		if fields.flash {
+			if effect != nil {
+				raw["flashEffect"], _ = json.Marshal(effect)
+			} else {
+				delete(raw, "flashEffect")
 			}
 		}
 		if fields.timing {
@@ -194,6 +211,9 @@ func patchAnalysisUtilities(summary map[string]json.RawMessage, replay *analysis
 		summary["utilities"], _ = json.Marshal(utilities)
 	}
 	if replay != nil {
+		if fields.flash {
+			summary["flashEffectVersion"] = json.RawMessage("1")
+		}
 		if fields.timing {
 			summary["utilityTimingVersion"], _ = json.Marshal(analysisUtilityTimingVersion)
 		}
@@ -286,7 +306,9 @@ func (a *app) ensureAnalysisUtilityTiming(request context.Context, j *job) ([]by
 	needEvents := eventVersion < analysisEventTimingVersion
 	var weaponVersion int
 	_ = json.Unmarshal(summary["utilityWeaponVersion"], &weaponVersion)
-	fields := utilityUpgradeFields{timing: needUtility, plant: needUtilityPlant, weapon: weaponVersion < analysisUtilityWeaponVersion}
+	var flashVersion int
+	_ = json.Unmarshal(summary["flashEffectVersion"], &flashVersion)
+	fields := utilityUpgradeFields{flash: flashVersion < 1, timing: needUtility, plant: needUtilityPlant, weapon: weaponVersion < analysisUtilityWeaponVersion}
 	patchUtilities := fields != (utilityUpgradeFields{})
 	if !patchUtilities && !needMovement && !needEvents && !needPlant && !needPlantTime && !needRounds {
 		return nil, nil
@@ -296,7 +318,7 @@ func (a *app) ensureAnalysisUtilityTiming(request context.Context, j *job) ([]by
 	replayFingerprint := analysisFingerprint(snapshot.replay)
 	previous, failed := a.analysisUpgradeFailures[snapshot.id]
 	skipRetry := failed && previous.Revision == snapshot.revision && previous.Replay == replayFingerprint && previous.Summary == before && time.Since(previous.At) < time.Minute
-	var replay analysisTimingReplay
+	replay := analysisTimingReplay{ReadFlashDamage: fields.flash}
 	var weapons *analysisRoundWeapons
 	var upgradeErr error
 	if id != snapshot.id {

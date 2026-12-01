@@ -114,6 +114,7 @@ type FireFrame struct {
 // Utility follows one physical grenade across its flight and effect lifetime.
 // Path and fireFrames are recorded world coordinates, not simulated trajectories.
 type Utility struct {
+	FlashVictims   []FlashVictim  `json:"flashVictims,omitempty"`
 	ID             string         `json:"id"`
 	Type           string         `json:"type"`
 	OwnerID        string         `json:"ownerId"`

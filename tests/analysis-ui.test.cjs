@@ -1461,7 +1461,7 @@ test('replay summary ranks teams and players by throws, respects identity across
   first.teams[0].name = 'First team';
   second.teams = [{ id: 'alias-team-a', name: 'First team, second demo', playerIds: [stable] }, { id: 'opponent', name: 'Opponent', playerIds: [stable] }];
   first.utilities = Array.from({ length: 55 }, (_, i) => ({ ...throwItem, id: `u-${i}`, owner: 'Alpha', round: i + 1 }));
-  first.utilities.push({ ...throwItem, id: 'same-name', type: 'flash', owner: 'Alpha', playerId: 'different-id' });
+  first.utilities.push({ ...throwItem, id: 'same-name', type: 'flash', owner: 'Alpha', playerId: 'different-id', flashEffect:{assists:1,candidates:0,assistCoverage:true,contactCoverage:true,contact:1.25} });
   second.utilities = [
     { ...throwItem, id: 'alias', type: 'he', teamId: 'alias-team-a', owner: 'Renamed' },
     { ...throwItem, id: 'transfer', teamId: 'opponent', owner: 'Alpha' },
@@ -1485,6 +1485,8 @@ test('replay summary ranks teams and players by throws, respects identity across
   assert.match(textWithin(alpha.children[0]), /Alpha \/ Renamed.*56 次 · 占队内 98\.2%.*烟雾弹 55.*高爆手雷 1/);
   assert.equal(alpha.children[0].title, stable);
   assert.equal(different.children[0].title, 'different-id');
+  assert.match(textWithin(different.children[0]), /确认闪助 1.*首次交火平均 1.25 秒/);
+  assert.equal(ui.get('throw-flash-note').hidden, false);
   assert.equal(list.querySelectorAll('a').length, 0);
   alpha.open = true; await alpha.dispatch('toggle');
   assert.equal(alpha.querySelectorAll('a').length, 50);

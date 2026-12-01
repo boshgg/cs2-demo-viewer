@@ -66,6 +66,10 @@ func streamAnalysisReplayWithVisitor(ctx context.Context, path string, metadata 
 				target = &metadata.Rounds
 			case "events":
 				target = &metadata.Events
+			case "damage":
+				if metadata.ReadFlashDamage {
+					target = &metadata.Damage
+				}
 			case "utilities":
 				target = &metadata.Utilities
 			}

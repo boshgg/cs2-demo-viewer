@@ -1124,15 +1124,42 @@
     }
     return [...teams.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
   }
-  function throwGroupSummary(name, count, total, scope, types) {
+  function flashSummary(items) {
+    const flashes = items.filter(u => u.type === 'flash');
+    if (!flashes.length) return '';
+    let assists = 0, candidates = 0, ambiguous = 0, contacts = 0, seconds = 0, missing = 0;
+    for (const flash of flashes) {
+      const effect = flash.flashEffect;
+      if (!effect?.assistCoverage || !effect.contactCoverage) missing++;
+      if (!effect) continue;
+      assists += effect.assists || 0; candidates += effect.candidates || 0;
+      if (effect.ambiguous) ambiguous++;
+      if (Number.isFinite(effect.contact)) {contacts++; seconds += effect.contact;}
+    }
+    return [flashes.length+' 颗闪', '确认闪助 '+assists, candidates ? '候选闪助 '+candidates : '',
+      ambiguous ? ambiguous+' 颗归属不明' : '', '5 秒内队友交火 '+contacts+' 颗',
+      contacts ? '首次交火平均 '+(seconds/contacts).toFixed(2)+' 秒' : '', missing ? '记录不全 '+missing+' 颗' : ''].filter(Boolean).join(' · ');
+  }
+  function flashDescription(item) {
+    if (item.type !== 'flash') return '';
+    const e = item.flashEffect;
+    if (!e) return ' · 闪光效果记录不足';
+    const contact = Number.isFinite(e.contact) ? '闪爆后 '+e.contact.toFixed(2)+' 秒队友交火' :
+      (e.contactCoverage ? '5 秒内未记录队友交火' : '交火记录不足');
+    return ' · '+[e.assists ? '确认闪助 '+e.assists : e.assistCoverage ? '确认闪助 0' : '闪助记录不足',
+      e.candidates ? '候选闪助 '+e.candidates+'（缺少致盲配对）' : '', e.ambiguous ? '同人多闪，助攻归属不明' : '', contact].filter(Boolean).join(' · ');
+  }
+  function throwGroupSummary(name, count, total, scope, types, items) {
     const summary = node('summary'), distribution = [...types].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
     summary.append(node('strong', name), node('span', `${number(count)} 次 · 占${scope} ${(count * 100 / total).toFixed(1)}%`),
       node('small', distribution.map(([type, n]) => `${utilityNames[type] || type} ${number(n)}`).join(' · ')));
+    const effects = flashSummary(items);
+    if (effects) summary.append(node('small',effects));
     return summary;
   }
   function throwPlayerDetails(player, name, teamCount, expanded) {
     const details = node('details', null, 'throw-player'), list = node('ul'), more = node('button', '显示更多投掷', 'button quiet throw-more');
-    const summary = throwGroupSummary(name, player.items.length, teamCount, '队内', player.types);
+    const summary = throwGroupSummary(name, player.items.length, teamCount, '队内', player.types, player.items);
     if (player.id) summary.title = player.id;
     details.open = expanded;
     details.append(summary, list, more);
@@ -1163,9 +1190,10 @@
     const teams = groupThrowReplays(items);
     $('throw-replays-title').textContent = `投掷回放 · ${number(items.length)} 次 · ${number(new Set(items.map(item => item.demoId)).size)} 场比赛`;
     list.replaceChildren();
+    $('throw-flash-note').hidden = !items.some(u => u.type === 'flash');
     for (const team of teams) {
       const section = node('details', null, 'throw-team'); section.open = true;
-      section.append(throwGroupSummary(team.name, team.count, items.length, '所选', team.types));
+      section.append(throwGroupSummary(team.name, team.count, items.length, '所选', team.types, [...team.players.values()].flatMap(p=>p.items)));
       const players = [...team.players.values()].sort((a, b) => b.items.length - a.items.length);
       const names = players.map(player => [...player.names].join(' / '));
       const distinctNames = new Set(), duplicateNames = new Set();
@@ -1261,7 +1289,7 @@
     const bucket = item.timeBucket || core.utilityTimeBucket(item);
     const time = bucket === 'unknown' ? '投掷时段未知（缺少出手或冻结结束记录）' : `开打后 ${item.roundElapsed.toFixed(2)} 秒 · ${core.utilityTimeLabel(bucket)}`;
     const gun = item.roundBestWeapon === 'Desert Eagle' ? '沙鹰（Desert Eagle）' : item.roundBestWeapon || '未记录';
-    return `${time} · ${core.utilityPlantPhaseLabel(item.plantPhase)} · 本回合最佳枪械 ${gun}`;
+    return `${time} · ${core.utilityPlantPhaseLabel(item.plantPhase)} · 本回合最佳枪械 ${gun}${flashDescription(item)}`;
   }
   function renderUtilityGroups() {
     renderUtilityPhase();

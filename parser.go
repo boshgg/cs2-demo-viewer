@@ -153,6 +153,20 @@ func parseDemoReader(ctx context.Context, source io.Reader, size int64, id, name
 	p.RegisterEventHandler(func(e events.GrenadeProjectileBounce) { utility.bounce(e.Projectile) })
 	p.RegisterEventHandler(func(e events.GrenadeProjectileDestroy) { utility.destroy(e.Projectile) })
 	p.RegisterEventHandler(func(e events.HeExplode) { utility.detonation(e.GrenadeEvent) })
+	p.RegisterEventHandler(func(e events.PlayerFlashed) {
+		if !utility.active() || e.Projectile == nil || e.Player == nil || e.Player.Entity == nil || e.Player.PlayerPawnEntity() == nil {
+			return
+		}
+		idx, ok := utility.projectiles[e.Projectile.UniqueID()]
+		if !ok {
+			return
+		}
+		u := &d.Utilities[idx]
+		id, duration := playerID(e.Player), e.FlashDuration().Seconds()
+		if id != "" && u.Round == currentRound() && analysisFinite(duration) && duration > 0 {
+			u.FlashVictims = append(u.FlashVictims, FlashVictim{ID: id, Side: playerTeam(e.Player), Time: rounded(now()), Duration: rounded(duration)})
+		}
+	})
 	p.RegisterEventHandler(func(e events.FlashExplode) { utility.detonation(e.GrenadeEvent) })
 	p.RegisterEventHandler(func(e events.SmokeStart) { utility.detonation(e.GrenadeEvent) })
 	p.RegisterEventHandler(func(e events.DecoyStart) { utility.detonation(e.GrenadeEvent) })

@@ -63,23 +63,24 @@ type AnalysisHeatmap struct {
 }
 
 type AnalysisUtility struct {
-	RoundBestWeapon string         `json:"roundBestWeapon,omitempty"`
-	PlantPhase      string         `json:"plantPhase"`
-	ID              string         `json:"id"`
-	Type            string         `json:"type"`
-	PlayerID        string         `json:"playerId"`
-	Owner           string         `json:"owner"`
-	TeamID          string         `json:"teamId"`
-	Side            int            `json:"side"`
-	Round           int            `json:"round"`
-	Time            float64        `json:"time"`
-	RoundElapsed    *float64       `json:"roundElapsed"`
-	TimeSource      string         `json:"timeSource"`
-	Start           *Position      `json:"start"`
-	End             Position       `json:"end"`
-	Path            []UtilityPoint `json:"path"`
-	ThrowObserved   bool           `json:"throwObserved"`
-	Detonated       bool           `json:"detonated"`
+	FlashEffect     *AnalysisFlashEffect `json:"flashEffect,omitempty"`
+	RoundBestWeapon string               `json:"roundBestWeapon,omitempty"`
+	PlantPhase      string               `json:"plantPhase"`
+	ID              string               `json:"id"`
+	Type            string               `json:"type"`
+	PlayerID        string               `json:"playerId"`
+	Owner           string               `json:"owner"`
+	TeamID          string               `json:"teamId"`
+	Side            int                  `json:"side"`
+	Round           int                  `json:"round"`
+	Time            float64              `json:"time"`
+	RoundElapsed    *float64             `json:"roundElapsed"`
+	TimeSource      string               `json:"timeSource"`
+	Start           *Position            `json:"start"`
+	End             Position             `json:"end"`
+	Path            []UtilityPoint       `json:"path"`
+	ThrowObserved   bool                 `json:"throwObserved"`
+	Detonated       bool                 `json:"detonated"`
 }
 
 type AnalysisBounds struct {
@@ -90,6 +91,7 @@ type AnalysisBounds struct {
 }
 
 type AnalysisDemo struct {
+	FlashEffectVersion       int               `json:"flashEffectVersion"`
 	UtilityWeaponVersion     int               `json:"utilityWeaponVersion"`
 	RoundEvidenceVersion     int               `json:"roundEvidenceVersion"`
 	RoundSets                [][]int           `json:"roundSets,omitempty"`
@@ -202,6 +204,7 @@ func (s *analysisSeriesValue) heatmap() AnalysisHeatmap {
 func BuildAnalysis(d *DemoData) *AnalysisDemo {
 	a := &AnalysisDemo{RoundEvidenceVersion: analysisRoundEvidenceVersion, RoundSets: [][]int{{}}, PlantTimeVersion: analysisPlantTimeVersion, UtilityPlantPhaseVersion: analysisUtilityPlantPhaseVersion, PlantPhaseVersion: analysisPlantPhaseVersion, UtilityTimingVersion: analysisUtilityTimingVersion, MovementTimingVersion: analysisMovementTimingVersion, EventTimingVersion: analysisEventTimingVersion, CellSize: analysisCellSize, Players: []AnalysisPlayer{}, Teams: []AnalysisTeam{}, Series: []AnalysisSeries{}, Utilities: []AnalysisUtility{}, Warnings: []string{}}
 	a.UtilityWeaponVersion = analysisUtilityWeaponVersion
+	a.FlashEffectVersion = 1
 	if d == nil {
 		return a
 	}
@@ -330,6 +333,7 @@ func BuildAnalysis(d *DemoData) *AnalysisDemo {
 		observer.shot(event)
 	}
 	timingRounds := analysisTimingRounds(d.Rounds)
+	flashEffects := analysisFlashEffects(d.Rounds, d.Utilities, d.Events, d.Damage)
 	for _, u := range d.Utilities {
 		end := Position{u.X, u.Y, u.Z}
 		when := u.Detonate
@@ -343,6 +347,7 @@ func BuildAnalysis(d *DemoData) *AnalysisDemo {
 		out := AnalysisUtility{ID: u.ID, Type: u.Type, PlayerID: player, Owner: u.Owner, TeamID: teamAt(u.Round, u.Team, player).team.ID, Side: u.Team, Round: u.Round, Time: when, End: end, Path: []UtilityPoint{}, ThrowObserved: u.ThrowObserved, Detonated: true}
 		out.RoundElapsed, out.TimeSource = analysisUtilityTiming(u, timingRounds)
 		out.PlantPhase = plants.throwPhase(u)
+		out.FlashEffect = flashEffects[u.ID]
 		out.RoundBestWeapon = weapons.name(u.Round, u.OwnerID)
 		if u.ThrowObserved && len(u.Path) > 0 {
 			first := u.Path[0]

@@ -4,7 +4,7 @@
   if (!window.ReplayHosted) return;
   const workerURL = new URL('./offline-worker.js', document.currentScript.src);
   const pending = new Map();
-  const derivedVersions = {statistics:2};
+  const derivedVersions = {statistics:2,analysis:1};
   const parts = ['replay', 'analysis', 'statistics'];
   let dbPromise, queue = Promise.resolve();
 
