@@ -219,10 +219,13 @@
         action.addEventListener('click', () => { close(); onSelect?.(demo); });
         row.append(details, action);
         if (demo.sourceType && !unavailable) {
-          const separate = make('a', '新标签回放 ↗', 'text-button');
-          separate.href = './?demo=' + encodeURIComponent(demo.id);
-          separate.target = '_blank'; separate.rel = 'noopener';
-          row.append(separate);
+          for (const source of demo.playbackSources || [demo]) {
+            const label = source.sourceType === 'online' ? '服务器回放 ↗' : '本地回放 ↗';
+            const separate = make('a', demo.playbackSources ? label : '新标签回放 ↗', 'text-button');
+            separate.href = './?demo=' + encodeURIComponent(source.id);
+            separate.target = '_blank'; separate.rel = 'noopener';
+            row.append(separate);
+          }
         }
         container.append(row);
         }
@@ -248,6 +251,7 @@
         const errors = Array.isArray(info.result?.errors) ? info.result.errors : [];
         $('replay-library-message').textContent = scanning ? '正在扫描文件夹及所有子文件夹，校验并合并相同录像…' : errors.length ? errors.map(item => typeof item === 'string' ? item : item.message || item.error || '读取失败').join('；') : '只在选择后解析；已有缓存直接载入，其他录像不会自动解析。';
         $('replay-library-message').classList.toggle('is-error', errors.length > 0);
+        if (info.identityMessage) $('replay-library-message').textContent += ' ' + info.identityMessage;
       } catch (error) {
         if (open && current === request) { $('replay-library-message').textContent = `无法读取本地录像库：${error.message}。可点击刷新重试。`; $('replay-library-message').classList.toggle('is-error', true); }
       } finally { if (current === request) { loading = false; if (open) { render(); poll(); } } }

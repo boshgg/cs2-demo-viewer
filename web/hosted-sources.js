@@ -55,10 +55,43 @@
     })();
     return pendingRemote;
   }
+  let sourceGroups = new Map();
+  function canonicalId(id) { return sourceGroups.get(id)?.id || id; }
+  function canonicalize(ids) {
+    if (!ids) return;
+    for (const id of [...ids]) {
+      const current = canonicalId(id);
+      if (id !== current) { ids.delete(id); ids.add(current); }
+    }
+  }
+  function groupCopies(rows) {
+    const groups = new Map(), index = new Map();
+    for (const row of rows) {
+      const key = /^[a-f0-9]{64}$/.test(row.contentSHA256) ? 'sha256:' + row.contentSHA256 : 'id:' + row.id;
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(row);
+    }
+    const demos = [];
+    for (const copies of groups.values()) {
+      if (copies.length === 1) { demos.push(copies[0]); continue; }
+      // Prefer a cached replay; a browser-local copy remains playable if connectivity changes.
+      const priority = d => (d.status === 'ready' ? 4 : d.available !== false ? 2 : 0) + Number(isLocal(d.id));
+      copies.sort((a,b) => priority(b) - priority(a) || a.id.localeCompare(b.id));
+      const first = copies[0], sources = copies.flatMap(d => d.sources);
+      const both = copies.some(d => !isLocal(d.id)) && copies.some(d => isLocal(d.id));
+      const group = {...first, name:both ? first.name.replace(/^【[^】]*】/, '【在线 · 离线】') : first.name,
+        analysis:copies.some(d => d.analysis), sources, sourceCount:sources.length,
+        playbackSources:copies.map(d => ({id:d.id,sourceType:d.sourceType}))};
+      for (const copy of copies) index.set(copy.id, group);
+      demos.push(group);
+    }
+    sourceGroups = index;
+    return demos;
+  }
   async function list(analyses) {
     let offlineMessage = '';
     const localCatalog = async () => {
-      try { return await (analyses ? offline.analyses() : offline.catalog()); }
+      try { return await offline.catalog(); }
       catch (error) {
         offlineMessage = '此浏览器无法访问离线存储。' + error.message;
         return {demos:[],scanning:false};
@@ -66,22 +99,36 @@
     };
     const [remote, local] = await Promise.all([onlineCatalog(), localCatalog()]);
     const ids = selections();
-    let rows = remote.demos.map(demo => ({ ...scopedName(demo, false), analysis: ids.has(demo.id) }));
-    if (analyses) rows = rows.filter(demo => demo.analysis);
+    const rows = remote.demos.map(demo => ({ ...scopedName(demo, false), analysis: ids.has(demo.id) }));
     rows.push(...local.demos.map(demo => scopedName(demo, true)));
-    return { demos: rows, scanning: !!(remote.scanning || local.scanning), maxDemos: 0, sourceMessage:[sourceMessage, offlineMessage].filter(Boolean).join(' ') };
+    const merged = groupCopies(rows);
+    const legacyCount = local.demos.filter(row => row.status === 'ready' && !row.contentSHA256).length;
+    const identityMessage = legacyCount ? `${legacyCount} 场旧离线缓存待校验。重新选择原文件即可补全跨来源去重。` : '';
+    return { demos: analyses ? merged.filter(d => d.analysis) : merged, scanning: !!(remote.scanning || local.scanning), maxDemos: 0, sourceMessage:[sourceMessage, offlineMessage].filter(Boolean).join(' '), identityMessage };
   }
   async function fetchSource(input, options = {}) {
     // Application API calls use root-relative paths. Assets and provider requests pass through.
     if (typeof input !== 'string' || !input.startsWith('/api/')) return network(input, options);
     const path = input.split('?')[0], method = (options.method || 'GET').toUpperCase();
     if (method === 'POST' && path === '/api/demos') return offline.fetch(input, options);
+    const remove = /^\/api\/analyses\/([^/]+)$/.exec(path);
+    if (method === 'DELETE' && remove) {
+      const id = decodeURIComponent(remove[1]);
+      const copies = sourceGroups.get(id)?.playbackSources || [{id}];
+      for (const copy of copies) {
+        if (isLocal(copy.id)) {
+          const res = await offline.fetch('/api/analyses/'+encodeURIComponent(copy.id),options);
+          if (!res.ok && res.status !== 404) return res;
+        } else select(copy.id, false);
+      }
+      return response({removed:true});
+    }
     if (/^\/api\/(?:library\/demos|analyses|demos)\/local-/.test(path)) return offline.fetch(input, options);
     if (method === 'GET' && ['/api/library/demos', '/api/analyses'].includes(path)) return response(await list(path === '/api/analyses'));
     if (path === '/api/library' || path === '/api/library/refresh') {
-      const { demos, scanning, sourceMessage } = await list(false);
+      const { demos, scanning, sourceMessage, identityMessage } = await list(false);
       const result = { count: demos.length, errors: sourceMessage ? [sourceMessage] : [] };
-      return response({ enabled: true, directory, scanning, ...result, result });
+      return response({ enabled: true, directory, scanning, identityMessage, ...result, result });
     }
     if (path === '/api/session-settings') return response({});
     if (path === '/api/insights/config') return response({configured:false});
@@ -97,14 +144,9 @@
       if (res.ok && add) select(decodeURIComponent(parse[1]), true);
       return res;
     }
-    const remove = /^\/api\/analyses\/([^/]+)$/.exec(path);
-    if (method === 'DELETE' && remove) {
-      select(decodeURIComponent(remove[1]), false);
-      return response({removed:true});
-    }
     if (method === 'POST' && path === '/api/insights/evidence' && !(JSON.parse(options.body).demoIds || []).some(isLocal)) return network(input, options);
     if (method !== 'GET') return response({error:'此操作仅适用于桌面版查看器。'}, 403);
     return network(input, options);
   }
-  return { fetch: fetchSource, isLocal };
+  return { fetch: fetchSource, isLocal, canonicalId, canonicalize };
 });

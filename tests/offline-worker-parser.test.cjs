@@ -47,6 +47,11 @@ test('offline worker parses a local recording using only same-directory runtime 
     const context = vm.createContext(sandbox);
     vm.runInContext(fs.readFileSync(path.join(assets, 'offline-worker.js'), 'utf8'), context);
     const file = new DiskFile();
+    await sandbox.onmessage({ data: { type:'fingerprint', file } });
+    assert.equal(result.type,'fingerprint',result.error);
+    assert.ok(result.members.length);
+    for (const m of result.members) assert.match(m.contentSHA256,/^[0-9a-f]{64}$/);
+    if (process.env.CS2_OFFLINE_TEST_SHA256) assert.equal(result.members[0].contentSHA256,process.env.CS2_OFFLINE_TEST_SHA256);
     let member;
     if (/\.zip$/i.test(fixture)) {
       await sandbox.onmessage({ data: { type: 'list', file } });

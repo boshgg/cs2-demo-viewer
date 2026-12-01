@@ -223,6 +223,8 @@
         if (epoch !== state.reportEpoch) return await reloadLibrary();
         state.catalog = [...new Map((catalog.demos || []).map(demo => [demo.id, demo])).values()]; state.scanning = catalog.scanning === true || info.scanning === true;
         state.catalogGeneration++;
+        win.ReplaySources?.canonicalize(state.demos);
+        win.ReplaySources?.canonicalize(state.previous);
         if (!state.scanning) {
           const knownIds = new Set(state.catalog.map(demo => demo.id));
           state.demos = new Set([...state.demos].filter(id => knownIds.has(id)));
@@ -233,6 +235,7 @@
         $('multi-library-directory').title = info.directory || '';
         $('multi-library-directory').textContent = info.directory || '本地录像文件夹'; $('multi-library-message').textContent = state.scanning ? '正在扫描文件夹与 ZIP，扫描不会解析比赛。' : '只在点击分析后解析所选比赛；已有缓存直接读取。';
         const errors = info.result?.errors || []; if (errors.length) $('multi-library-message').textContent += ` ${errors.map(item => typeof item === 'string' ? item : item.error || item.message).join('；')}`;
+        if (info.identityMessage) $('multi-library-message').textContent += ' ' + info.identityMessage;
         return true;
       } catch (error) { if (request === state.catalogRequest) $('multi-library-message').textContent = `读取录像库失败：${error.message}。已有选择保留，可重试。`; return false; }
       finally { if (request === state.catalogRequest) { renderLibrary(); recompute(); pollCatalog(); } }

@@ -210,6 +210,7 @@
         $('stats-library-directory').title = info.directory || '';
         const errors = (info.result?.errors || []).map(error => typeof error === 'string' ? error : error.message || error.error || '文件读取失败');
         $('stats-library-message').textContent = state.scanning ? '正在扫描子文件夹与 ZIP；扫描不会解析比赛。' : errors.length ? errors.join('；') : '选择一场后解析；已有缓存直接读取统计。';
+        if (info.identityMessage) $('stats-library-message').textContent += ' ' + info.identityMessage;
         const current = state.catalog.find(demo => demo.id === state.selected);
         if (state.data && !state.loading && current?.status === 'ready' && current.revision && current.revision !== state.loadedRevision && state.failedRevision !== `${current.id}|${current.revision}`) await selectDemo(current, { background: true });
       } catch (error) { if (request === state.catalogRequest) $('stats-library-message').textContent = `读取录像库失败：${error.message}`; }
@@ -420,7 +421,7 @@
     for (const [id, step] of [['stats-previous-round', -1], ['stats-next-round', 1]]) $(id).addEventListener('click', () => { const rounds = state.data?.rounds || [], index = rounds.findIndex(round => String(round.number) === state.detailRound); if (rounds[index + step]) { state.detailRound = String(rounds[index + step].number); renderEconomy(); } });
     $('stats-kills-prev').addEventListener('click', () => { state.page = Math.max(0, state.page - 1); renderKills(); });
     $('stats-kills-next').addEventListener('click', () => { state.page++; renderKills(); });
-    const ready = reloadLibrary().then(async () => { const params = new URL(win.location.href).searchParams; if (params.get('mode') === 'multi') return; const id = params.get('demo'); if (id) { const demo = state.catalog.find(item => item.id === id); if (demo) await selectDemo(demo); else setError('链接中的录像不在本地资料库，请刷新后重新选择。'); } });
+    const ready = reloadLibrary().then(async () => { const params = new URL(win.location.href).searchParams; if (params.get('mode') === 'multi') return; const id = params.get('demo'); if (id) { const current = win.ReplaySources?.canonicalId(id) || id; const demo = state.catalog.find(item => item.id === current); if (demo) await selectDemo(demo); else setError('链接中的录像不在本地资料库，请刷新后重新选择。'); } });
     return { ready };
   }
   return { summarize, rankPlayers, visibleKills, isPistolMismatch, scoreAdjustmentEvidence, loadStatistics, create };

@@ -41,11 +41,11 @@ self.onmessage = async ({ data }) => {
   busy = true;
   try {
     const { type, file, id, member } = data;
-    if (!(file instanceof Blob) || !['list', 'parse', 'evidence'].includes(type)) throw new Error('无效的离线录像请求。');
+    if (!(file instanceof Blob) || !['list', 'fingerprint', 'parse', 'evidence'].includes(type)) throw new Error('无效的离线录像请求。');
     const name = data.name || file.name || '';
     const archive = /\.zip$/i.test(file.name || name);
     if (type === 'list' && !archive) throw new Error('请选择含有 Demo 的 ZIP 文件。');
-    if (type !== 'list' && (typeof id !== 'string' || !id)) throw new Error('缺少录像 ID。');
+    if (['parse','evidence'].includes(type) && (typeof id !== 'string' || !id)) throw new Error('缺少录像 ID。');
     const parse = await (parser ??= loadParser());
     const fields = {};
     const metadata = {};
@@ -53,7 +53,7 @@ self.onmessage = async ({ data }) => {
     const decoder = new TextDecoder();
     let lastProgress = -1;
     const error = parse({
-      archive, list: type === 'list', evidence: type === 'evidence', id: id || '', member: member || '', name,
+      archive, list: type === 'list', fingerprint: type === 'fingerprint', evidence: type === 'evidence', id: id || '', member: member || '', name,
       team: data.team || '', playerId: data.playerId || '',
       size: file.size, read: chunkReader(file),
       send(key, bytes) { fields[key] = jsonBytes ? bytes : JSON.parse(decoder.decode(bytes)); },
@@ -67,7 +67,7 @@ self.onmessage = async ({ data }) => {
       },
     });
     if (error) throw new Error(error);
-    if (type === 'list') self.postMessage({ type, members: fields.members });
+    if (type === 'list' || type === 'fingerprint') self.postMessage({ type, members: fields.members });
     else if (type === 'evidence') self.postMessage({ type, id, ...fields });
     else self.postMessage({ type: 'result', id, ...metadata, ...fields },
       jsonBytes ? Object.values(fields).map(bytes => bytes.buffer) : []);

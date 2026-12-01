@@ -448,9 +448,12 @@
     try {
       const data = await api('/api/library/demos');
       matches = (data.demos || []).filter(item => item.status === 'ready' || (window.ReplayHosted && item.available && !item.id.startsWith('local-')));
-      const wanted = initial && new URLSearchParams(location.search).get('demo');
+      const requested = initial && new URLSearchParams(location.search).get('demo');
+      const wanted = window.ReplaySources?.canonicalId(requested) || requested;
+      const original = [...selected];
+      window.ReplaySources?.canonicalize(selected);
       const usable = new Set(matches.map(match => match.id));
-      let changed = false;
+      let changed = original.some(id => !selected.has(id));
       for (const id of selected) {
         if (id !== 'sample' && !usable.has(id)) { selected.delete(id); changed = true; }
       }
@@ -460,6 +463,7 @@
         changed = true;
       }
       message('library-message', matches.length ? `可用录像 ${matches.length} 场。` : '暂无已解析录像。可先使用合成示例，或去比赛回放打开一场录像。');
+      if (data.identityMessage) el('library-message').textContent += ' ' + data.identityMessage;
       if (changed || (!initial && selected.size)) await updateScope(true);
       else renderMatches();
     } catch (error) {

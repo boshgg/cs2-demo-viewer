@@ -5,9 +5,10 @@ const insights = require('../web/hosted-insights.js');
 const scope = require('../web/team-economy.js');
 const onlineId = 'ca11ab1e', localId = 'local-ca11ab1e';
 
-function setup() {
+function setup(contentSHA256) {
   const networkCalls = [], browserCalls = [], preferences = new Map();
-  const row = id => ({id, name:'Same map.dem', status:'ready', map:'de_nuke', sources:[{path:'map/game.dem'}]});
+  let joined = true;
+  const row = id => ({id, name:'Same map.dem', status:'ready', contentSHA256, analysis:id === localId && joined, map:'de_nuke', sources:[{path:'map/game.dem'}]});
   const stats = id => ({id, rounds:[{number:2, half:1, ct:{teamKey:'name:demo', name:'Demo', type:'eco'}}]});
   const json = value => Response.json(value);
   const catalog = async () => ({demos:[row(localId)]});
@@ -21,6 +22,7 @@ function setup() {
   }
   async function local(path, options) {
     browserCalls.push([path, options]);
+    if (path === '/api/analyses/'+localId && options?.method === 'DELETE') joined = false;
     if (path.endsWith('/statistics')) return json(stats(localId));
     return json({id:localId,status:'ready'});
   }
@@ -34,6 +36,25 @@ test('online and browser-local records with matching filenames stay selectable a
   const reports = await Promise.all(demos.map(d => router.fetch('/api/demos/'+d.id+'/statistics').then(r=>r.json())));
   assert.equal(scope.summarize(reports)[0].ct.eco,2);
   assert.deepEqual(networkCalls.map(([p])=>p),['/api/library/demos','/api/demos/'+onlineId+'/statistics']);
+});
+test('equal content combines both replay sources, selections and statistics without sending a local ID', async () => {
+  const {router,networkCalls} = setup('ab'.repeat(32));
+  const list = async path => (await (await router.fetch(path)).json()).demos;
+  const [demo] = await list('/api/library/demos');
+  assert.deepEqual(demo.playbackSources.map(s => s.id),[localId,onlineId]);
+  assert.equal(demo.sources.length,2);
+  const ids = new Set([onlineId,localId]);
+  router.canonicalize(ids);
+  assert.deepEqual([...ids],[localId]);
+  await router.fetch('/api/library/demos/'+onlineId+'/parse',{method:'POST',body:JSON.stringify({mode:'analysis'})});
+  const analysis = await list('/api/analyses');
+  assert.deepEqual(analysis.map(d => d.id),[localId]);
+  const reports = await Promise.all(analysis.map(d => router.fetch('/api/demos/'+d.id+'/statistics').then(r => r.json())));
+  assert.equal(scope.summarize(reports)[0].ct.eco,1);
+  await router.fetch('/api/analyses/'+localId,{method:'DELETE'});
+  assert.deepEqual(await list('/api/analyses'),[]);
+  assert.equal((await list('/api/library/demos')).length,1);
+  assert.ok(networkCalls.every(([p]) => !p.includes('local-')));
 });
 test('raw imports, local parse/status and replay always terminate in the browser', async () => {
   const {router,networkCalls,browserCalls} = setup();

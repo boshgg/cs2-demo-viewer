@@ -5,6 +5,7 @@ package main
 import (
 	"archive/zip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,8 +37,22 @@ func (file browserFile) ReadAt(dst []byte, offset int64) (int, error) {
 const maxOfflineDemoBytes = 2 << 30
 
 type offlineMember struct {
-	Name string `json:"name"`
-	Size uint64 `json:"size"`
+	Name          string `json:"name"`
+	Size          uint64 `json:"size"`
+	ContentSHA256 string `json:"contentSHA256,omitempty"`
+}
+
+// Hash the complete uncompressed file, including any bytes after the demo end marker.
+func browserContentSHA256(src io.Reader, size int64) (string, error) {
+	h := sha256.New()
+	n, err := io.Copy(h, src)
+	if err != nil {
+		return "", err
+	}
+	if n != size {
+		return "", io.ErrUnexpectedEOF
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
 func offlineEntries(file browserFile) ([]*zip.File, error) {
@@ -105,15 +120,28 @@ func processBrowserFile(req js.Value) error {
 		return sendOfflineJSON(send, "spatial", spatial.report())
 	}
 	isArchive := req.Get("archive").Bool()
+	fingerprint := req.Get("fingerprint").Truthy()
 	if isArchive {
 		entries, err := offlineEntries(file)
 		if err != nil {
 			return err
 		}
-		if req.Get("list").Bool() {
+		if req.Get("list").Bool() || fingerprint {
 			members := make([]offlineMember, 0, len(entries))
 			for _, f := range entries {
-				members = append(members, offlineMember{f.Name, f.UncompressedSize64})
+				m := offlineMember{Name: f.Name, Size: f.UncompressedSize64}
+				if fingerprint {
+					reader, err := f.Open()
+					if err != nil {
+						return err
+					}
+					m.ContentSHA256, err = browserContentSHA256(reader, int64(m.Size))
+					reader.Close()
+					if err != nil {
+						return fmt.Errorf("%s：%w", f.Name, err)
+					}
+				}
+				members = append(members, m)
 			}
 			return sendOfflineJSON(send, "members", members)
 		}
@@ -138,6 +166,13 @@ func processBrowserFile(req js.Value) error {
 		src = r
 	} else if !strings.EqualFold(path.Ext(name), ".dem") || size > maxOfflineDemoBytes {
 		return errors.New("请选择不超过 2 GiB 的 .dem 文件")
+	}
+	if fingerprint {
+		digest, err := browserContentSHA256(src, size)
+		if err != nil {
+			return err
+		}
+		return sendOfflineJSON(send, "members", []offlineMember{{Size: uint64(size), ContentSHA256: digest}})
 	}
 	progress := req.Get("progress")
 	replay, err := parseDemoReader(context.Background(), src, size, req.Get("id").String(), name, func(n float64) {

@@ -718,6 +718,7 @@
     syncPromise = (async () => {
       const [response, library] = await Promise.all([json(await fetch('/api/analyses', { cache: 'no-store' })), json(await fetch('/api/library/demos', { cache: 'no-store' }))]);
       catalog.clear();
+      for (const selected of [state.selectedDemos, catalogSelection, sourceCatalogSelection]) window.ReplaySources?.canonicalize(selected);
       for (const demo of library.demos || []) catalog.set(demo.id, demo);
       if (!library.scanning) {
         for (const id of catalogSelection) if (!catalog.has(id)) catalogSelection.delete(id);
@@ -783,6 +784,7 @@
         $(id).title = info.directory || '';
       }
       $('library-status').textContent = libraryScanning ? '正在递归扫描子文件夹、读取 ZIP 并检查重复录像；扫描不会解析比赛…' : info.result ? libraryResultText(info.result, info.count) : libraryEnabled ? '自动扫描所有子文件夹中的 .dem 和 .zip；新增后点击刷新，再从录像库选择要分析的比赛。' : info.message || '此服务未启用文件夹读取。';
+      if (info.identityMessage) $('library-status').textContent += ' ' + info.identityMessage;
     } catch (error) { if (request !== libraryInfoRequest) return; if (strict) throw error; $('library-status').textContent = '无法读取文件夹信息；仍可手动导入 Demo。'; }
     $('refresh-library').disabled = !libraryEnabled || libraryRefreshing || libraryScanning || state.uploading || catalogAdding;
     renderCatalog();
@@ -959,7 +961,7 @@
       }
     }
     state.uploading = false; state.currentJob = null; state.pendingCount = 0; state.controller = null; state.queued = [];
-    if (hadShared) {
+    if (hadShared || window.ReplayHosted) {
       try { await syncServerJobs(); } catch { /* Keep shared jobs intact if the service is temporarily unavailable. */ }
     }
     $('upload-status').hidden = true; $('analysis-files').disabled = false; $('analysis-files').value = ''; renderJobs(); save(); scheduleLibraryPoll();

@@ -72,8 +72,8 @@
   const json = (value, status=200) => Response.json(value, {status});
   const error = (message, status=400) => json({error:message},status);
   const hex = buffer => [...new Uint8Array(buffer)].map(byte => byte.toString(16).padStart(2,'0')).join('');
-  async function fileDigest(file, signal) {
-    // Hash fixed-size chunks to identify duplicate content without reading a whole match into memory.
+  async function legacyFileDigest(file, signal) {
+    // v4.6 used the container's chunk-tree digest; recover its cache ID only on reimport.
     const blocks = [];
     for (let start=0; start<file.size; start+=4*1024*1024) {
       signal?.throwIfAborted();
@@ -87,6 +87,26 @@
       throw new Error('离线解析结果缺少数据，请重新选择录像');
     }
     return new Blob([value], {type:'application/json'});
+  }
+  function addOrigin(row, origin) {
+    const sources = row.sources || [];
+    if (!sources.some(x => x.path === origin.path && (x.member || '') === origin.member)) row.sources = [...sources,origin];
+    row.sourceCount = row.sources?.length || 0;
+  }
+  async function reuse(id, digest, origin, active) {
+    const update = row => {
+      row.contentSHA256 = digest;
+      if (active) row.analysis = true;
+      addOrigin(row, origin);
+    };
+    const job = pending.get(id);
+    if (job) update(job.info);
+    await transaction(['catalog'], 'readwrite', tx => {
+      const store = tx.objectStore('catalog'), req = store.get(id);
+      req.onsuccess = () => {
+        if (req.result) { update(req.result); store.put(req.result,id); }
+      };
+    });
   }
   function enqueue(file, member, info) {
     const controller = new AbortController();
@@ -102,7 +122,13 @@
         const ready = {...info,map:result.map || '',status:'ready',progress:1,message:'已保存在此浏览器'};
         await transaction(['catalog',...parts],'readwrite',tx=>{
           for (const part of parts) tx.objectStore(part).put(asBlob(result[part]),info.id);
-          tx.objectStore('catalog').put(ready,info.id);
+          const store = tx.objectStore('catalog'), previous = store.get(info.id);
+          previous.onsuccess = () => {
+            // Another tab can have completed an import of these same bytes.
+            for (const origin of previous.result?.sources || []) addOrigin(ready,origin);
+            if (previous.result?.analysis) ready.analysis = true;
+            store.put(ready,info.id);
+          };
         });
         pending.delete(info.id);
       } catch (err) {
@@ -116,25 +142,34 @@
   async function importFile(file, active, signal) {
     if (!file || !file.size || !/\.(dem|zip)$/i.test(file.name)) return error('请选择非空 .dem 或 .zip 文件');
     const zipped = /\.zip$/i.test(file.name);
-    const members = zipped ? (await callWorker({type:'list',file},signal)).members.map(row=>row.name) : [''];
+    const members = (await callWorker({type:'fingerprint',file},signal)).members;
     if (!members.length) return error('压缩包中没有可用的 Demo');
-    const digest = await fileDigest(file,signal);
-    const ids = [];
+    const rows = (await catalog()).demos;
+    const legacy = rows.some(row => row.status === 'ready' && !row.contentSHA256) ? await legacyFileDigest(file,signal) : '';
+    const byHash = new Map(rows.filter(row => row.contentSHA256).map(row => [row.contentSHA256,row.id]));
+    const ids = new Set();
     let shared = true;
-    for (const member of members) {
+    for (const {name:member, contentSHA256:digest} of members) {
       signal?.throwIfAborted();
-      const key = member ? hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(digest+'|'+member))) : digest;
-      const id = 'local-'+key.slice(0,24);
-      ids.push(id);
+      if (!/^[a-f0-9]{64}$/.test(digest)) throw new Error('无法校验录像内容，请刷新后重试');
+      let id = byHash.get(digest) || 'local-'+digest;
+      if (legacy) {
+        const key = member ? hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(legacy+'|'+member))) : legacy;
+        const old = rows.find(row => row.id === 'local-'+key.slice(0,24) && !row.contentSHA256 && row.status === 'ready');
+        if (old) id = old.id;
+      }
+      ids.add(id);
+      byHash.set(digest,id);
+      const origin = {path:file.webkitRelativePath || file.name,member,kind:zipped?'zip':'dem',available:true};
       const row = await read('catalog',id) || pending.get(id)?.info;
-      if (row && row.status!=='error') { if (active) await setAnalysis(id,true); continue; }
+      if (row && row.status!=='error') { await reuse(id,digest,origin,active); continue; }
       shared=false;
-      const path=file.webkitRelativePath || file.name;
-      const info={id,name:member.split('/').pop() || file.name,map:'',revision:id,status:'queued',progress:0,analysis:active,
-        message:'等待浏览器解析',available:true,sourceCount:1,sources:[{path,member,kind:zipped?'zip':'dem',available:true}]};
+      const info={id,name:member.split('/').pop() || file.name,map:'',revision:id,status:'queued',progress:0,analysis:active,contentSHA256:digest,
+        message:'等待浏览器解析',available:true,sourceCount:1,sources:[origin]};
       enqueue(file,member,info);
     }
-    return json({id:ids[0],ids,shared},202);
+    const imported = [...ids];
+    return json({id:imported[0],ids:imported,shared},202);
   }
   async function evidence(id,scope={},signal) {
     const file=await read('replay',id);

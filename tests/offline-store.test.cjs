@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { webcrypto } = require('node:crypto');
+const { webcrypto, createHash } = require('node:crypto');
+const digest = data => createHash('sha256').update(data).digest('hex');
 const createSources = require('../web/hosted-sources.js');
 const source = fs.readFileSync(path.join(__dirname, '../web/offline-store.js'), 'utf8');
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -60,9 +61,16 @@ function load(indexedDB, options = {}) {
   class Worker {
     constructor(url) { assert.equal(url.href, 'https://fixture.invalid/viewer/offline-worker.js'); }
     terminate() { this.closed = true; }
-    postMessage(req) {
+    async postMessage(req) {
       messages.push(req);
       const send = data => setImmediate(() => { if (!this.closed) this.onmessage({data}); });
+      if (req.type === 'fingerprint') {
+        const zip = req.file.name.endsWith('.zip');
+        return send({type:'fingerprint',members:zip ? [
+          {name:'Ancient/first.dem',contentSHA256:digest('one')},
+          {name:'Cache/second.dem',contentSHA256:digest('two')},
+        ] : [{name:'',contentSHA256:digest(Buffer.from(await req.file.arrayBuffer()))}]});
+      }
       if (req.type === 'list') return send({type:'list', members:[{name:'Ancient/first.dem'}, {name:'Cache/second.dem'}]});
       if (req.type === 'evidence') {
         assert.equal(req.file.type,'application/json');
@@ -115,11 +123,11 @@ test('offline import survives refresh with all three reports, and combined catal
   const db = indexFactory(), page = load(db);
   const file = new File(['non-network demo bytes'], 'team.dem');
   const {id} = await upload(page,file);
-  assert.match(id,/^local-[\da-f]{24}$/);
+  assert.equal(id,'local-'+digest('non-network demo bytes'));
   assert.equal((await waitReady(page,id)).map,'de_ancient');
   assert.equal(page.network.length,0);
   assert.equal(page.messages[0].file.name,file.name);
-  assert.equal(page.messages[0].encoding,'json-bytes');
+  assert.equal(page.messages.find(m => m.type === 'parse').encoding,'json-bytes');
 
   const refresh = load(db);
   for (const key of ['replay','analysis','statistics']) {
@@ -129,7 +137,7 @@ test('offline import survives refresh with all three reports, and combined catal
   }
   assert.equal((await refresh.store.evidence(id,{team:'team-id'})).match.team,'team-id');
   assert.equal((await upload(refresh,file)).shared,true);
-  assert.ok(refresh.messages.every(m=>m.type === 'evidence'));
+  assert.ok(refresh.messages.every(m=>['evidence','fingerprint'].includes(m.type)));
   assert.equal(refresh.network.length,0);
   const { demos } = await (await refresh.fetch('/api/library/demos')).json();
   assert.deepEqual(demos.map(d=>d.sourceType),['online','offline']);
@@ -162,6 +170,33 @@ test('a ZIP imports every member with a stable separate offline ID and source pa
   const list = await page.store.catalog();
   assert.deepEqual(Array.from(list.demos,row=>row.sources[0].member).sort(), ['Ancient/first.dem','Cache/second.dem']);
   assert.equal((await upload(page,file)).shared,true);
+  const standalone = await upload(page,new File(['one'],'renamed.dem'));
+  assert.equal(standalone.id,ids[0]);
+  assert.equal(standalone.shared,true);
+  assert.equal((await page.store.catalog()).demos.find(d => d.id === ids[0]).sourceCount,2);
   assert.equal(page.messages.filter(m=>m.type==='parse').length,2);
   assert.equal(page.network.length,0);
+});
+
+test('reselecting a legacy file backfills its hash in place and keeps its replay and ID', async () => {
+  const db = indexFactory(), page = load(db);
+  const bytes = 'old demo', id = 'local-'+digest(digest(bytes)).slice(0,24);
+  await page.store.catalog();
+  await new Promise((resolve,reject) => {
+    const open = db.open('cs2-viewer-offline-v1',1);
+    open.onsuccess = () => {
+      const tx = open.result.transaction(['catalog','replay'],'readwrite');
+      tx.oncomplete = resolve; tx.onabort = reject;
+      tx.objectStore('catalog').put({id,status:'ready',name:'old.dem',sources:[{path:'old.dem',member:''}]},id);
+      tx.objectStore('replay').put(new Blob(['{"original":true}']),id);
+    };
+  });
+  const listBefore = await (await page.fetch('/api/library/demos')).json();
+  assert.match(listBefore.identityMessage,/旧离线缓存/);
+  assert.equal((await upload(page,new File([bytes],'renamed.dem'))).id,id);
+  const [row] = (await page.store.catalog()).demos;
+  assert.equal(row.contentSHA256,digest(bytes));
+  assert.equal(row.sourceCount,2);
+  assert.deepEqual(await (await page.fetch('/api/demos/'+id)).json(),{original:true});
+  assert.equal(page.messages.some(m => m.type === 'parse'),false);
 });

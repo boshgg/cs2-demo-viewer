@@ -82,6 +82,9 @@ func TestArchiveContentDeduplicationAndPersistentBindings(t *testing.T) {
 	if len(a.jobs) != 1 || len(a.sources) != 3 {
 		t.Fatal("duplicate library records or missing source bindings")
 	}
+	if items := catalogListing(t, a); len(items) != 1 || items[0]["contentSHA256"] != fmt.Sprintf("%x", sha256.Sum256(body)) {
+		t.Fatalf("catalog must expose the original member digest: %v", items)
+	}
 	for _, source := range a.sources {
 		if source.JobID != j.ID {
 			t.Fatal("duplicate source changed ID")
