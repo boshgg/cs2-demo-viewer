@@ -72,6 +72,12 @@ function load(indexedDB, options = {}) {
         ] : [{name:'',contentSHA256:digest(Buffer.from(await req.file.arrayBuffer()))}]});
       }
       if (req.type === 'list') return send({type:'list', members:[{name:'Ancient/first.dem'}, {name:'Cache/second.dem'}]});
+      if (req.type === 'derive') {
+        Promise.resolve(options.duringDerive?.()).then(() => send({
+          type:'derive', id:req.id, [req.part]:new TextEncoder().encode(JSON.stringify({id:req.id,derived:req.part}))
+        }));
+        return;
+      }
       if (req.type === 'evidence') {
         assert.equal(req.file.type,'application/json');
         return send({type:'evidence',id:req.id,match:{team:req.team},spatial:{}});
@@ -199,4 +205,36 @@ test('reselecting a legacy file backfills its hash in place and keeps its replay
   assert.equal(row.sourceCount,2);
   assert.deepEqual(await (await page.fetch('/api/demos/'+id)).json(),{original:true});
   assert.equal(page.messages.some(m => m.type === 'parse'),false);
+});
+
+test('local derived reports migrate forward and a late worker cannot overwrite a newer report', async () => {
+  const db = indexFactory(), page = load(db);
+  const {id}=await upload(page,new File(['fixture'], 'migration.dem'));
+  await waitReady(page,id);
+  const open=db.open('cs2-viewer-offline-v1',1);
+  const handle=await new Promise(resolve=>{open.onsuccess=()=>resolve(open.result);});
+  const original=(await page.store.catalog()).demos[0];
+  const put=(version,text)=>new Promise((resolve,reject)=>{
+    const tx=handle.transaction(['catalog','statistics'],'readwrite');
+    tx.oncomplete=resolve; tx.onabort=()=>reject(tx.error);
+    tx.objectStore('catalog').put({...original,derivedVersions:{...original.derivedVersions,statistics:version}},id);
+    tx.objectStore('statistics').put(new Blob([JSON.stringify({text})]),id);
+  });
+  const version=original.derivedVersions.statistics, fresh=version+1;
+  await put(fresh,'newer');
+  assert.deepEqual(await (await page.fetch('/api/demos/'+id+'/statistics')).json(),{text:'newer'});
+  await put(0,'old');
+  const racing=load(db,{duringDerive:()=>put(fresh,'concurrent newer')});
+  assert.deepEqual(await (await racing.fetch('/api/demos/'+id+'/statistics')).json(),{text:'concurrent newer'});
+  const actual=(await racing.store.catalog()).demos[0];
+  assert.equal(actual.derivedVersions.statistics,fresh);
+  assert.equal(actual.id,original.id); assert.equal(actual.revision,original.revision);
+  assert.equal(actual.contentSHA256,original.contentSHA256); assert.deepEqual(actual.sources,original.sources);
+  // A tab still running the old bundle can write its own older version marker.
+  await put(version-1,'older client finished last');
+  const current=load(db);
+  assert.deepEqual(await (await current.fetch('/api/demos/'+id+'/statistics')).json(),{id,derived:'statistics'});
+  const recovered=(await current.store.catalog()).demos[0];
+  assert.equal(recovered.derivedVersions.statistics,version); assert.deepEqual(recovered.sources,original.sources);
+  assert.equal(recovered.contentSHA256,original.contentSHA256); assert.equal(recovered.id,id);
 });

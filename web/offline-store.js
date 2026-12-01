@@ -199,20 +199,20 @@
       return new Response(null,{status:204});
     }
     if (method==='GET' && group==='demos' && (!operation || parts.includes(operation))) {
-      if (row.status === 'ready' && derivedVersions[operation] && row.derivedVersions?.[operation] !== derivedVersions[operation]) {
+      const wanted = derivedVersions[operation];
+      if (row.status === 'ready' && wanted && (row.derivedVersions?.[operation] || 0) < wanted) {
         const file = await read('replay',id);
         if (!file) return error('本机回放缓存缺失，请重新导入录像',409);
         const result = await callWorker({type:'derive', id, file, part:operation, encoding:'json-bytes'},opts.signal);
-        const blob = asBlob(result[operation]);
+        const upgraded = asBlob(result[operation]);
         await transaction(['catalog',operation],'readwrite', tx => {
           const catalog = tx.objectStore('catalog'), existing = catalog.get(id);
           existing.onsuccess = () => {
-            if (!existing.result) return;
-            tx.objectStore(operation).put(blob,id);
-            catalog.put({...existing.result,derivedVersions:{...existing.result.derivedVersions,[operation]:derivedVersions[operation]}},id);
+            if (!existing.result || (existing.result.derivedVersions?.[operation] || 0) >= wanted) return;
+            tx.objectStore(operation).put(upgraded,id);
+            catalog.put({...existing.result,derivedVersions:{...existing.result.derivedVersions,[operation]:wanted}},id);
           };
         });
-        return new Response(blob,{headers:{'Content-Type':'application/json'}});
       }
       const blob=await read(operation || 'replay',id);
       return blob ? new Response(blob,{headers:{'Content-Type':'application/json'}}) : error('请等待本机解析完成',409);
