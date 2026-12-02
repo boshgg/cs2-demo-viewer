@@ -54,7 +54,12 @@ func TestHostedBilingualOfflineManifest(t *testing.T) {
 			}
 		}
 		for _, page := range []string{"", "analysis.html", "statistics.html", "insights.html"} {
-			body := get(prefix + page).Body.String()
+			body := get(prefix + page + replayLinkQuery).Body.String()
+			selected := "zh"
+			if prefix == "en/" {
+				selected = "en"
+			}
+			checkLanguageLinks(t, body, "/viewer/", page, selected)
 			if strings.Contains(body, `<html lang="en">`) != (prefix == "en/") {
 				t.Errorf("wrong document language for %q", prefix+page)
 			}

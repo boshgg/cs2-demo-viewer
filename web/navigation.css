@@ -1,15 +1,16 @@
 /* Shared navigation uses the map analysis header as its visual reference.
    Keep these colors independent of each workspace's content theme. */
 .app-topbar .viewer-language {
-  width: auto; flex: 0 0 auto; align-self: center; min-height: 32px;
-  border: 1px solid #394653; border-radius: 5px; padding: 4px 6px;
-  background: #202830; color: #d6e5ea; font: inherit; font-size: 12px; cursor: pointer;
+  display: inline-flex; flex: 0 0 auto; align-items: stretch; gap: 2px;
+  padding: 2px; background: #202830; border: 1px solid #43545f; border-radius: 7px;
 }
-.viewer-language:focus-visible { outline: 2px solid #5ed9d1; outline-offset: 2px; }
-@media (max-width: 480px) {
-  .app-topbar .viewer-language { order: -1; margin-left: auto; }
-  .app-topbar .app-brand { order: -2; }
+.app-topbar .viewer-language a {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 30px;
+  padding: 0 9px; border-radius: 4px; color: #e2e9ec;
+  font-size: 12px; line-height: 1.2; text-decoration: none; white-space: nowrap;
 }
+.app-topbar .viewer-language a[aria-current="true"] { background: #354d52; color: #c3fff5; }
+.app-topbar .viewer-language a:hover { background: #30424a; }
 .app-topbar {
   box-sizing: border-box;
   display: flex;
@@ -24,6 +25,7 @@
   font: 16px "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
 }
 .app-topbar .app-brand {
+  order: -2;
   display: flex;
   align-items: center;
   flex-shrink: 0;
@@ -43,6 +45,7 @@
   letter-spacing: 2.7px;
 }
 .app-topbar .app-nav {
+  order: -1;
   display: flex;
   align-items: center;
   flex-shrink: 0;
@@ -114,11 +117,14 @@
   .replay-toolbar .match-heading { max-width: 28vw; }
 }
 @media (max-width: 700px) {
+  body { min-width: 0; }
   .app-topbar { height: auto; min-height: 65px; flex-wrap: wrap; padding: 12px; gap: 9px; }
   .app-brand-name { font-size: 15px; }
-  .app-topbar .app-nav { height: auto; margin-left: 8px; }
-  .app-topbar .app-nav a { font-size: 10px; padding: 8px; }
-  .app-topbar > .button { margin-left: 0; }
+  .app-topbar .viewer-language { order: -1; margin-left: auto; }
+  .app-topbar .viewer-language a { min-height: 44px; min-width: 44px; box-sizing: border-box; font-size: 13px; }
+  .app-topbar .app-nav { order: 0; flex-basis: 100%; height: auto; margin-left: 0; }
+  .app-topbar .app-nav a { flex: 1; min-width: 0; text-align: center; white-space: normal; font-size: 12px; padding: 10px 4px; }
+  .app-topbar > .button { order: 1; margin-left: 0; }
   .replay-page { height: auto; min-height: 100dvh; overflow: auto; }
   .replay-toolbar { display: flex; flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
   .replay-toolbar .match-heading { flex: 1; max-width: none; }
@@ -128,8 +134,4 @@
   .replay-page > main { flex: none; min-height: 0; }
   .replay-page .settings-panel, .replay-page .match-sidebar { top: 12px; bottom: 100px; max-height: calc(100dvh - 124px); }
   .replay-page.focus-mode .viewer-layout { grid-template-rows: minmax(350px, 63dvh); }
-}
-@media (max-width: 480px) {
-  .app-topbar .app-nav { flex-basis: 100%; margin-left: 0; }
-  .app-topbar .app-nav a { flex: 1; text-align: center; font-size: 12px; padding: 12px 8px; }
 }

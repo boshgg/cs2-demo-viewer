@@ -2,13 +2,29 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"html"
 	"io/fs"
 	"maps"
+	"net/url"
 	"sort"
 	"strings"
 )
 
 type localeContextKey struct{}
+
+// Render real links in the first response, including when the language script
+// is still downloading or the user opens a link in a separate tab.
+func languageLinks(base string, page *url.URL, english bool) string {
+	path := strings.TrimPrefix(page.Path, "/")
+	query := page.Query()
+	query.Del("lang")
+	en := url.URL{Path: base + "en/" + path, RawQuery: query.Encode()}
+	query.Set("lang", "zh")
+	zh := url.URL{Path: base + path, RawQuery: query.Encode()}
+	return fmt.Sprintf(`<div class="viewer-language" role="group" aria-label="中文 / English"><a data-viewer-lang="zh" lang="zh-CN" hreflang="zh-CN" aria-current="%t" href="%s">中文</a><a data-viewer-lang="en" lang="en" hreflang="en" aria-current="%t" href="%s">English</a></div>`,
+		!english, html.EscapeString(zh.String()), english, html.EscapeString(en.String()))
+}
 
 type viewerLocale struct {
 	catalog []byte

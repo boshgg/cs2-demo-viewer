@@ -51,28 +51,98 @@ test('installed shell serves both page languages and one copy of CSS, radar and 
   assert.equal(load('api/demos/private'), undefined);
 });
 
-test('offline language navigation stays under the mounted viewer and preserves replay links', () => {
-  for (const page of ['', 'analysis.html', 'statistics.html', 'insights.html']) {
-    for (const language of ['zh', 'en']) {
-      const current = language === 'en' ? 'en/' : '';
-      const next = current ? '' : 'en/';
-      const query = '?demo=local-1&round=7#evidence';
-      const href = scope + current + page + query;
-      const storage = new Map(), events = {}, picker = {setAttribute(){},add(){},addEventListener:(t,f)=>events[t]=f};
-      let destination;
-      const context = {
-        URL, Option:class {}, CustomEvent:class {}, window:{}, location:{href,assign:url => {destination=url.href;}},
-        localStorage:{getItem:key=>storage.get(key),setItem:(k,v)=>storage.set(k,v)},
-        document:{
-          documentElement:{lang:language === 'en' ? 'en' : 'zh-CN'}, currentScript:{src:scope+current+'lang.js'},
-          addEventListener:(t,f)=>events[t]=f, dispatchEvent(){}, querySelector:()=>({after(){}}),createElement:()=>picker
+function loadLanguagePage(href, language, remembered) {
+  const location = new URL(href), preferences = new Map(), ready = [], changes = [];
+  const preferenceKey = 'cs2-viewer-language-v1';
+  if (remembered) preferences.set(preferenceKey, remembered);
+  let assigned, redirected;
+  location.assign = value => { assigned = new URL(value, href); };
+  location.replace = value => { redirected = new URL(value, href); };
+  const links = ['zh', 'en'].map(code => {
+    const page = location.pathname.slice((language === 'en' ? '/viewer/en/' : '/viewer/').length);
+    const fallback = scope + (code === 'en' ? 'en/' + page : page + '?lang=zh');
+    const listeners = new Map();
+    return {
+      dataset:{viewerLang:code}, href:fallback,
+      addEventListener:(type, fn) => listeners.set(type, fn),
+      click(options = {}) {
+        const event = {button:0, currentTarget:this, target:this, defaultPrevented:false, ...options};
+        event.preventDefault = () => { event.defaultPrevented = true; };
+        listeners.get('click')?.(event);
+        return event;
+      }
+    };
+  });
+  const context = {
+    URL, URLSearchParams, location,
+    localStorage:{getItem:k => preferences.get(k) ?? null, setItem:(k,v) => preferences.set(k,v)},
+    CustomEvent:class { constructor(type, {detail}) { this.type = type; this.detail = detail; } },
+    document:{
+      documentElement:{lang:language === 'en' ? 'en' : 'zh-CN'}, readyState:'loading',
+      currentScript:{src:new URL('lang.js', href).href},
+      addEventListener:(type,fn) => { if (type === 'DOMContentLoaded') ready.push(fn); },
+      querySelectorAll:() => links,
+      dispatchEvent(event) {
+        if (event.type === 'viewer-language-change') {
+          changes.push(event);
+          // The replay workspace adds its current playback time before navigating.
+          event.detail.searchParams.set('t','35.5');
         }
-      };
-      vm.runInNewContext(langScript,context);
-      events.DOMContentLoaded();
-      picker.value = language === 'en' ? 'zh' : 'en';
-      events.change();
-      assert.equal(destination, scope + next + page + query);
+        return true;
+      }
     }
+  };
+  context.window = context;
+  vm.runInNewContext(langScript, context);
+  for (const fn of ready) fn();
+  return {
+    links, changes, get assigned(){return assigned;}, get redirected(){return redirected;},
+    get remembered(){return preferences.get(preferenceKey);}
+  };
+}
+
+test('language links preserve page, demo, round and hash in either direction', () => {
+  for (const page of ['', 'analysis.html', 'statistics.html', 'insights.html']) {
+    for (const source of ['zh', 'en']) {
+      const next = source === 'zh' ? 'en' : 'zh';
+      const base = scope + (source === 'en' ? 'en/' : '');
+      const state = loadLanguagePage(base + page + '?demo=local-1&round=7#evidence', source);
+      const link = state.links.find(item => item.dataset.viewerLang === next);
+      const event = link.click();
+      const destination = state.assigned || (!event.defaultPrevented && new URL(link.href));
+      assert.ok(destination, 'The click must navigate');
+      assert.equal(destination.pathname, '/viewer/' + (next === 'en' ? 'en/' : '') + page);
+      assert.equal(destination.searchParams.get('demo'), 'local-1');
+      assert.equal(destination.searchParams.get('round'), '7');
+      assert.equal(destination.searchParams.get('t'), '35.5');
+      assert.equal(destination.hash, '#evidence');
+      assert.equal(state.remembered, next);
+      assert.equal(state.changes.length, 1);
+    }
+  }
+});
+
+test('explicit Chinese wins over stored English, while a plain entry restores English', () => {
+  const direct = loadLanguagePage(scope + 'analysis.html?demo=a&lang=zh#evidence', 'zh', 'en');
+  assert.equal(direct.redirected, undefined);
+  assert.equal(direct.remembered, 'zh');
+  const restored = loadLanguagePage(scope + 'analysis.html?demo=a#evidence', 'zh', 'en');
+  assert.equal(restored.redirected?.href, scope + 'en/analysis.html?demo=a#evidence');
+});
+
+test('modified clicks follow native links with context and leave the current tab alone', () => {
+  for (const modifier of [{ctrlKey:true}, {metaKey:true}, {shiftKey:true}, {altKey:true}, {button:1}]) {
+    const state = loadLanguagePage(scope + 'en/analysis.html?demo=a&round=7#evidence', 'en', 'en');
+    const link = state.links.find(item => item.dataset.viewerLang === 'zh');
+    assert.equal(link.click(modifier).defaultPrevented, false);
+    assert.equal(state.assigned, undefined);
+    assert.equal(state.changes.length, 0);
+    assert.equal(state.remembered, 'en');
+    const target = new URL(link.href);
+    assert.equal(target.pathname, '/viewer/analysis.html');
+    assert.equal(target.searchParams.get('lang'), 'zh');
+    assert.equal(target.searchParams.get('demo'), 'a');
+    assert.equal(target.searchParams.get('round'), '7');
+    assert.equal(target.hash, '#evidence');
   }
 });

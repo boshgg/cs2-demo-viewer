@@ -266,6 +266,9 @@ func (a *app) handler() http.Handler {
 				source = locale.source(path, source)
 				source = strings.ReplaceAll(source, "'zh-CN'", "'en-US'")
 			}
+			if strings.HasSuffix(path, ".html") {
+				source = strings.Replace(source, "<!-- language-links -->", languageLinks(serviceBase, r.URL, english), 1)
+			}
 			_, _ = io.WriteString(w, source)
 			return
 		}

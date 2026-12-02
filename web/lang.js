@@ -7,10 +7,14 @@
   const target = lang => {
     const url = new URL(location.href);
     url.pathname = base + (lang === 'en' ? 'en/' : '') + url.pathname.slice(scriptDirectory.length);
+    if (lang === 'zh') url.searchParams.set('lang', 'zh');
+    else url.searchParams.delete('lang');
     return url;
   };
   try {
-    if (language === 'en') localStorage.setItem(preference, 'en');
+    if (language === 'en' || new URL(location.href).searchParams.get('lang') === 'zh') {
+      localStorage.setItem(preference, language);
+    }
     else if (localStorage.getItem(preference) === 'en') {
       location.replace(target('en'));
       return;
@@ -32,23 +36,19 @@
   }
   window.ReplayI18n = Object.freeze({language, text, exact, sampleQuery: language === 'en' ? '?lang=en' : ''});
   document.addEventListener('DOMContentLoaded', () => {
-    const nav = document.querySelector('.app-topbar .app-nav');
-    if (!nav) return;
-    const picker = document.createElement('select');
-    picker.className = 'viewer-language';
-    picker.setAttribute('aria-label', language === 'en' ? 'Interface language' : '界面语言');
-    for (const [id, label, lang] of [['zh', '简体中文', 'zh-CN'], ['en', 'English', 'en']]) {
-      const option = new Option(label, id);
-      option.lang = lang;
-      picker.add(option);
+    for (const link of document.querySelectorAll('.viewer-language a[data-viewer-lang]')) {
+      const next = link.dataset.viewerLang;
+      link.href = target(next).href;
+      link.addEventListener('click', event => {
+        const url = target(next);
+        link.href = url.href;
+        if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        if (next === language) return;
+        document.dispatchEvent(new CustomEvent('viewer-language-change', {detail: url}));
+        try { localStorage.setItem(preference, next); } catch {}
+        location.assign(url);
+      });
     }
-    picker.value = language;
-    picker.addEventListener('change', () => {
-      const url = target(picker.value);
-      document.dispatchEvent(new CustomEvent('viewer-language-change', {detail: url}));
-      try { localStorage.setItem(preference, picker.value); } catch {}
-      location.assign(url);
-    });
-    nav.after(picker);
   });
 })();

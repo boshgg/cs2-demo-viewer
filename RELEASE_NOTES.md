@@ -1,3 +1,8 @@
+## v4.13.1 · 手机端语言切换
+
+- 手机顶部第一行直接显示「中文」和「English」，点选即可切换当前页面。语言入口随页面一起显示。
+- On phones, tap **中文** or **English** beside the CS2 Replay logo to switch languages.
+
 ## v4.13.0 · 中文与 English 双语界面
 
 - 在四个工作区的顶部导航切换中文或 English，浏览器记住选择。
