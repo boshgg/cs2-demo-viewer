@@ -9,6 +9,27 @@ import (
 	"unicode"
 )
 
+func TestSampleShowsMovementEffectsAtTenSeconds(t *testing.T) {
+	demo := sampleDemo()
+	for _, frame := range demo.Frames {
+		if frame.T != 10 {
+			continue
+		}
+		states := map[string]bool{}
+		for _, player := range frame.Players {
+			states[player.Movement] = true
+			if player.Movement == "air" && player.Z <= 0 {
+				t.Fatal("airborne sample at ground height")
+			}
+		}
+		if !states["run"] || !states["walk"] || !states["crouch"] || !states["air"] {
+			t.Fatalf("sample at 10s is missing a movement effect: %v", states)
+		}
+		return
+	}
+	t.Fatal("sample has no frame at 10s")
+}
+
 func TestLocalizedSampleKeepsReplayAndTeamIdentities(t *testing.T) {
 	_, handler := testViewer(t)
 	body := localRequest(handler, http.MethodGet, "/api/sample?lang=en").Body

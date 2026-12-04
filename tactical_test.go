@@ -30,7 +30,7 @@ func TestTacticalSampleAlignedClipsAndScope(t *testing.T) {
 				states[frame.Movement[player[0]]] = true
 			}
 		}
-		if !states["run"] || !states["walk"] {
+		if !states["run"] || !states["walk"] || !states["crouch"] || !states["air"] {
 			t.Fatalf("missing player movement in round %d: %v", h.Round, states)
 		}
 	}
@@ -49,6 +49,15 @@ func TestTacticalSampleAlignedClipsAndScope(t *testing.T) {
 	res, _ = searchTacticalRounds(context.Background(), d, q)
 	if len(res.Hits) != 3 {
 		t.Fatal("entry-only search should match")
+	}
+}
+
+func TestTacticalClipCarriesRecordedCrouchPosture(t *testing.T) {
+	const id = "player"
+	player := PlayerFrame{ID: id, X: 8, Y: 10, Team: 2, Alive: true, Connected: true, Crouching: true, Movement: "idle"}
+	clips := tacticalClip([]*Frame{{T: 5, Players: []PlayerFrame{player}}}, 4, 6, map[string]int{id: 7})
+	if len(clips) != 1 || len(clips[0].Crouching) != 1 || clips[0].Crouching[0] != 7 || clips[0].Movement[7] != "idle" {
+		t.Fatalf("stationary crouch lost in compact tactical frames: %+v", clips)
 	}
 }
 

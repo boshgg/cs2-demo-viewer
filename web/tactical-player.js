@@ -68,19 +68,26 @@ window.TacticalPlayer = {
           ctx.fillText('此时无位置记录', 10, 23);
           continue;
         }
+        const dots = [];
+        const radius = 5;
         for (const [id, x, y, z, team] of frame.players || []) {
           if (h.zone.floor !== 'all' && z < h.zone.lowerMaxZ !== (h.zone.floor === 'lower')) continue;
           const p = project({ x, y }),
             px = p.x * canvas.width,
             py = p.y * canvas.height;
+          const movement = window.ReplayMovement.effect({
+            movement: frame.movement?.[id], crouching: frame.crouching?.includes(id)
+          });
+          const extent = window.ReplayMovement.draw(ctx, px, py, radius, movement, t);
+          dots.push({ id, team, px, py, extent });
+        }
+        for (const { id, team, px, py, extent } of dots) {
           ctx.fillStyle = team === 3 ? '#69c9fa' : '#fac363';
           ctx.beginPath();
-          ctx.arc(px, py, 5, 0, 2 * Math.PI);
+          ctx.arc(px, py, radius, 0, 2 * Math.PI);
           ctx.fill();
           ctx.font = '14px sans-serif';
-          const name = clip.names[id] || '';
-          const gait = window.ReplayMovement?.label({ alive: true, movement: frame.movement?.[id] });
-          ctx.fillText([name, gait].filter(Boolean).join(' · '), px + 6, py - 3);
+          ctx.fillText(clip.names[id] || '', px + Math.max(radius, extent) + 2, py - 3);
         }
       }
       get('clock').textContent = (offset >= 0 ? '+' : '') + offset.toFixed(1) + ' 秒';

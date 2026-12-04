@@ -13,14 +13,15 @@ main{height:calc(100dvh - 54px);display:flex;flex-direction:column;position:rela
 
 .clip-controls {grid-column:1/-1;order:1;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:#8fdbd1}.clip-controls[hidden]{display:none}
 
-.player-movement {
-  flex: 0 0 auto;
-  padding: 1px 4px;
-  border-radius: 3px;
-  background: #12191bcc;
-  color: #e1e8eb;
-  font-size: 10px;
-  line-height: 1.3;
-  white-space: nowrap;
+.movement-key {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
-.player-movement.walking { color: #aaf2e7; }
+.movement-key li { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 11px; }
+.movement-key canvas { width: 24px; height: 22px; flex: none; }
+.movement-key small { display: block; font-size: 10px; line-height: 1.4; color: #a2b1c0; }

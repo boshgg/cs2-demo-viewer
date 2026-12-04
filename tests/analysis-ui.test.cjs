@@ -75,6 +75,10 @@ async function page(datasets = [dataset('one')], pageOptions = {}) {
           context.gradients.push(gradient); return gradient;
         },
       };
+      if (pageOptions.tactics) {
+        context.arcs = [];
+        context.arc = (x, y, radius) => context.arcs.push([x, y, radius]);
+      }
       this.context = new Proxy(context, { get: (object, key) => key in object ? object[key] : noop });
       canvases.push(this);
     }
@@ -220,7 +224,7 @@ async function page(datasets = [dataset('one')], pageOptions = {}) {
     sandbox.document.createDocumentFragment = () => create('fragment');
     sandbox.requestAnimationFrame=()=>1; sandbox.cancelAnimationFrame=noop;
     sandbox.location.assign=url=>{sandbox.location.href=url;};
-    for (const name of ['tactical-player','tactical']) vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/'+name+'.js'),'utf8'),sandbox,{filename:name+'.js'});
+    for (const name of ['player-movement','tactical-player','tactical']) vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/'+name+'.js'),'utf8'),sandbox,{filename:name+'.js'});
   }
   vm.runInNewContext(script, sandbox, { filename: 'analysis.js' });
   await settle();
@@ -274,7 +278,7 @@ test('tactical selection, both replay modes and AI handoff share the same cross-
   const ui=await page([dataset('online'),dataset('local-copy')],{tactics(url,query){
     received.push(query);
     const id=url.split('/')[3];
-    return {id,names:['A'],eligible:4,unknown:1,hits:[{round:2,winner:id==='online'?3:2,entrants:2,freezeEnd:2,contact:9,anchor:9,start:4,end:19,frames:[{time:4,players:[[0,65,950,0,3,90]]}]}]};
+    return {id,names:['A'],eligible:4,unknown:1,hits:[{round:2,winner:id==='online'?3:2,entrants:2,freezeEnd:2,contact:9,anchor:9,start:4,end:19,frames:[{time:4,players:[[0,65,950,0,3,90]],movement:{0:'walk'}}]}]};
   }});
   const get=id=>ui.get('tactic-'+id);
   get('open').onclick();
@@ -295,6 +299,20 @@ test('tactical selection, both replay modes and AI handoff share the same cross-
   assert.match(get('status').textContent,/2 \/ 8.*2 场.*1 \/ 2.*2 回合/);
   await get('playlist').onclick();
   assert.equal(get('screens').children.length,1);
+  const ctx = get('screens').querySelectorAll('canvas')[0].context;
+  const first = ctx.arcs.slice();
+  assert.ok(first.length >= 2);
+  const [markerX, markerY, radius] = first.at(-1);
+  assert.ok(first.slice(0,-1).every(([x,y,r]) => x === markerX && y === markerY && r > radius));
+  assert.equal(ctx.texts.at(-1)[0], 'A');
+  function seekClip(offset) {
+    ctx.arcs.length = 0;
+    get('seek').value = String(offset);
+    get('seek').oninput();
+    return ctx.arcs.slice();
+  }
+  assert.notDeepEqual(seekClip(-4.9), first);
+  assert.deepEqual(seekClip(-5), first);
   await get('compare').onclick();
   assert.equal(get('screens').children.length,2);
   assert.equal(get('seek').min,'-5');

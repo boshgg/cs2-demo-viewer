@@ -1,3 +1,9 @@
+## v4.14.1 · 人物移动特效
+
+- 比赛回放和战术片段把移动状态画在人物圆点上。静步显示蓝色慢波纹，跑步显示更大的黄色快波纹，蹲下显示最慢的白色波纹，腾空时圆点两侧出现小翅膀。站立不动时只保留原有标记。
+- 波纹跟随回放时间。暂停、变速或拖动进度条时，特效与当前画面同步。比赛回放的「显示设置」中可以查看图例和开关特效。
+- Player markers show blue ripples for walking, larger and faster yellow ripples for running, slow white ripples for crouching and a pair of wings while airborne.
+
 ## v4.14.0 · 回放人物移动状态
 
 - 比赛回放的地图标签、两队名单和玩家详情显示跑步、静步、静止、蹲行和空中。地图标签可在显示设置中开关。战术片段预览也显示移动状态。

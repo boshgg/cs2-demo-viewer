@@ -227,5 +227,11 @@ func samplePlayerPose(player int, phase float64) (Position, float64, string) {
 	}
 	px := 490 + math.Cos(a)*(190+float64(player%3)*40)
 	py := 490 + math.Sin(a)*(210+float64(player%2)*50)
-	return Position{X: rounded(-3230 + px*5), Y: rounded(1713 - py*5), Z: 0}, rounded(-a * 180 / math.Pi), movement
+	z := 0.0
+	if player == 8 && phase > 9.625 && phase < 10.375 {
+		// A short jump along the existing route, with the apex at 10 seconds.
+		z = 400 * (phase - 9.625) * (10.375 - phase)
+		movement = "air"
+	}
+	return Position{X: rounded(-3230 + px*5), Y: rounded(1713 - py*5), Z: rounded(z)}, rounded(-a * 180 / math.Pi), movement
 }
