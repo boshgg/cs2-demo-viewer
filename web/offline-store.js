@@ -4,6 +4,8 @@
   if (!window.ReplayHosted) return;
   const workerURL = new URL('./offline-worker.js', document.currentScript.src);
   const pending = new Map();
+  // Earlier browser caches do not include sampled player movement modes.
+  const requiredMovementVersion = 1;
   const derivedVersions = {statistics:2,analysis:1};
   const parts = ['replay', 'analysis', 'statistics'];
   let dbPromise, queue = Promise.resolve();
@@ -46,7 +48,9 @@
   async function catalog() {
     const saved = await transaction(['catalog'], 'readonly', tx => tx.objectStore('catalog').getAll());
     const rows = new Map(saved.map(row => [row.id, row]));
-    for (const [id, job] of pending) rows.set(id, { ...job.info });
+    for (const [id, job] of pending) {
+      if (!job.upgrading || !rows.has(id)) rows.set(id, { ...job.info });
+    }
     return { demos: [...rows.values()], scanning: false };
   }
   async function analyses() {
@@ -109,9 +113,9 @@
       };
     });
   }
-  function enqueue(file, member, info) {
+  function enqueue(file, member, info, upgrading) {
     const controller = new AbortController();
-    const job = {info,controller};
+    const job = {info,controller,upgrading};
     pending.set(info.id,job);
     queue = queue.then(async () => {
       if (controller.signal.aborted) return;
@@ -120,18 +124,23 @@
         const result = await callWorker({type:'parse',file,id:info.id,name:info.name,member,encoding:'json-bytes'}, controller.signal,
           value => { info.progress = value; });
         controller.signal.throwIfAborted();
-        const ready = {...info,derivedVersions:{...derivedVersions},map:result.map || '',status:'ready',progress:1,message:'已保存在此浏览器'};
+        if (!(result.movementVersion >= requiredMovementVersion)) throw new Error('浏览器仍在使用旧解析器，请刷新页面后重新选择录像。');
+        const ready = {...info,movementVersion:result.movementVersion,derivedVersions:{...derivedVersions},map:result.map || '',status:'ready',progress:1,message:'已保存在此浏览器'};
+        const blobs = parts.map(part => asBlob(result[part]));
         await transaction(['catalog',...parts],'readwrite',tx=>{
-          for (const part of parts) tx.objectStore(part).put(asBlob(result[part]),info.id);
           const store = tx.objectStore('catalog'), previous = store.get(info.id);
           previous.onsuccess = () => {
+            // Do not resurrect a removed cache or downgrade a newer tab's parse.
+            if ((upgrading && !previous.result) || previous.result?.movementVersion > ready.movementVersion) return;
+            parts.forEach((part,i) => tx.objectStore(part).put(blobs[i],info.id));
             // Another tab can have completed an import of these same bytes.
             for (const origin of previous.result?.sources || []) addOrigin(ready,origin);
-            if (previous.result?.analysis) ready.analysis = true;
+            if (upgrading) ready.analysis = previous.result.analysis;
+            else if (previous.result?.analysis) ready.analysis = true;
             store.put(ready,info.id);
           };
         });
-        pending.delete(info.id);
+        if (pending.get(info.id) === job) pending.delete(info.id);
       } catch (err) {
         if (!controller.signal.aborted) {
           info.status='error';
@@ -162,12 +171,21 @@
       ids.add(id);
       byHash.set(digest,id);
       const origin = {path:file.webkitRelativePath || file.name,member,kind:zipped?'zip':'dem',available:true};
-      const row = await read('catalog',id) || pending.get(id)?.info;
-      if (row && row.status!=='error') { await reuse(id,digest,origin,active); continue; }
-      shared=false;
-      const info={id,name:member.split('/').pop() || file.name,map:'',revision:id,status:'queued',progress:0,analysis:active,contentSHA256:digest,
-        message:'等待浏览器解析',available:true,sourceCount:1,sources:[origin]};
-      enqueue(file,member,info);
+      const saved = await read('catalog',id);
+      const running = pending.get(id);
+      if ((running && running.info.status !== 'error') || saved?.movementVersion >= requiredMovementVersion) {
+        await reuse(id,digest,origin,active);
+        continue;
+      }
+      if (!saved) shared = false;
+      const info = {...saved,id,name:saved?.name || member.split('/').pop() || file.name,map:saved?.map || '',
+        revision:id+'-m'+requiredMovementVersion,status:'queued',progress:0,analysis:active || !!saved?.analysis,
+        contentSHA256:digest,message:'等待浏览器解析',available:true};
+      addOrigin(info,origin);
+      // Fingerprinting is asynchronous. Claim the ID before awaiting more I/O
+      // so parallel imports in this tab do not enqueue the same upgrade twice.
+      enqueue(file,member,info,!!saved);
+      if (saved) await reuse(id,digest,origin,active);
     }
     const imported = [...ids];
     return json({id:imported[0],ids:imported,shared},202);
@@ -183,7 +201,10 @@
     const m=url.pathname.match(/^\/api\/(library\/demos|demos|analyses)\/(local-[a-f0-9]+)(?:\/(status|parse|analysis|statistics|tactics))?$/);
     if (!m) return error('未知的离线录像请求',404);
     const [,group,id,operation]=m;
-    const row=pending.get(id)?.info || await read('catalog',id);
+    const job = pending.get(id);
+    // Importers poll the new job. Ordinary playback keeps using the last
+    // successful cache until all three replacement blobs commit together.
+    const row = job && (!job.upgrading || operation === 'status') ? job.info : await read('catalog',id);
     if (!row) return error('本浏览器中没有这场录像，请重新选择原文件',404);
     if (method==='POST' && group==='demos' && operation==='tactics') {
       const file=await read('replay',id);
@@ -200,6 +221,7 @@
       if (group==='analyses') await setAnalysis(id,false);
       else if (group==='library/demos' || pending.has(id)) {
         pending.get(id)?.controller.abort(); pending.delete(id);
+        if (group==='demos' && job?.upgrading) return new Response(null,{status:204});
         await transaction(['catalog',...parts],'readwrite',tx=>{ for(const name of ['catalog',...parts]) tx.objectStore(name).delete(id); });
       }
       return new Response(null,{status:204});

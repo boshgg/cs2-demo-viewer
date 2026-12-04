@@ -21,6 +21,7 @@ func sampleDemoForLanguage(language string) *DemoData {
 	}
 	prefix := label("示例", "Sample")
 	d := &DemoData{ID: "sample", Name: label("交互示例 · 非真实比赛", "Interactive sample · Synthetic match"), Map: "de_mirage", TickRate: 64, Duration: 105, SampleRate: 12, Synthetic: true, Players: []PlayerInfo{}, Rounds: []Round{}, Frames: []Frame{}, Events: []Event{}, Shots: []Shot{}, Damage: []DamageEvent{}, Utilities: []Utility{}, Warnings: []string{label("这是人工生成的交互示例，玩家路线、伤害、道具轨迹、开火和火焰位置均为演示数据。", "This interactive sample uses synthetic player routes, damage, grenade trajectories, shots and fire positions.")}}
+	d.MovementVersion = currentMovementVersion
 	for i := 0; i < 10; i++ {
 		team := 2
 		if i >= 5 {
@@ -45,13 +46,14 @@ func sampleDemoForLanguage(language string) *DemoData {
 		for k := 0; k < 5; k++ {
 			phase := float64(15 + k*4)
 			killer, victim := d.Players[attackingOffset+k], d.Players[victimOffset+k]
-			kp, vp := samplePlayerPosition(attackingOffset+k, phase), samplePlayerPosition(victimOffset+k, phase)
+			kp, _, _ := samplePlayerPose(attackingOffset+k, phase)
+			vp, _, _ := samplePlayerPose(victimOffset+k, phase)
 			event := Event{T: base + phase, Round: r + 1, Type: "kill", Killer: killer.Name, Victim: victim.Name, KillerID: killer.ID, VictimID: victim.ID, KillerTeam: killer.Team, VictimTeam: victim.Team, Weapon: sampleWeapon(attackingOffset + k), Headshot: k%2 == 0, KillerPos: &kp, VictimPos: &vp}
 			d.Damage = append(d.Damage, DamageEvent{T: base + phase, Round: r + 1, AttackerID: killer.ID, VictimID: victim.ID, AttackerTeam: killer.Team, VictimTeam: victim.Team, Weapon: event.Weapon, Damage: 100, AttackerPos: &kp, VictimPos: &vp})
 			for burst := 0; burst < 3; burst++ {
 				shotTime := phase - float64(2-burst)*.09
-				shotPos := samplePlayerPosition(attackingOffset+k, shotTime)
-				d.Shots = append(d.Shots, Shot{T: rounded(base + shotTime), Round: r + 1, PlayerID: killer.ID, Team: killer.Team, Weapon: event.Weapon, X: shotPos.X, Y: shotPos.Y, Z: shotPos.Z, Yaw: rounded(-(float64(attackingOffset+k)*.59 + shotTime*.045) * 180 / math.Pi)})
+				shotPos, yaw, _ := samplePlayerPose(attackingOffset+k, shotTime)
+				d.Shots = append(d.Shots, Shot{T: rounded(base + shotTime), Round: r + 1, PlayerID: killer.ID, Team: killer.Team, Weapon: event.Weapon, X: shotPos.X, Y: shotPos.Y, Z: shotPos.Z, Yaw: yaw})
 			}
 			if k == 0 {
 				assister := d.Players[attackingOffset+2]
@@ -84,7 +86,7 @@ func sampleDemoForLanguage(language string) *DemoData {
 		for n, fixture := range fixtures {
 			ownerIndex := attackingOffset + fixture.owner
 			owner := d.Players[ownerIndex]
-			startPos := samplePlayerPosition(ownerIndex, fixture.start)
+			startPos, _, _ := samplePlayerPose(ownerIndex, fixture.start)
 			u := Utility{ID: fmt.Sprintf("sample-r%d-%s", r+1, fixture.kind), Type: fixture.kind, OwnerID: owner.ID, Owner: owner.Name, Team: owner.Team, Round: r + 1, Start: base + fixture.start, Detonate: base + fixture.detonate, End: base + fixture.end, Detonated: true, EndObserved: true, ThrowObserved: true, X: fixture.impact.X, Y: fixture.impact.Y, Z: fixture.impact.Z, Path: []UtilityPoint{}}
 			for step := 0; step <= 16; step++ {
 				fraction := float64(step) / 16
@@ -137,7 +139,10 @@ func sampleDemoForLanguage(language string) *DemoData {
 				hp = 0
 				positionPhase = deathTime
 			}
-			p := samplePlayerPosition(i, positionPhase)
+			p, yaw, movement := samplePlayerPose(i, positionPhase)
+			if !alive {
+				movement = ""
+			}
 			weapon := sampleWeapon(i)
 			sidearm := "Glock-18"
 			if info.Team == 3 {
@@ -157,7 +162,7 @@ func sampleDemoForLanguage(language string) *DemoData {
 			if victim && i%5 < 2 && phase >= 14.5 && phase < 17 {
 				flash = rounded(17 - phase)
 			}
-			f.Players = append(f.Players, PlayerFrame{ID: info.ID, X: p.X, Y: p.Y, Z: p.Z, Yaw: rounded(-(float64(i)*.59 + positionPhase*.045) * 180 / math.Pi), HP: hp, Armor: 100, Team: info.Team, Alive: alive, Connected: true, Weapon: weapon, Weapons: weapons, HasBomb: i == 4 && phase < 20, Inventory: inventory, Ammo: 30 - int(math.Max(0, phase-15))%23, Reserve: 90, Money: 850 + (i%5)*750, Helmet: true, DefuseKit: info.Team == 3 && i%2 == 0, Flash: flash, Crouching: alive && i%3 == 1 && phase >= 9 && phase < 13})
+			f.Players = append(f.Players, PlayerFrame{ID: info.ID, X: p.X, Y: p.Y, Z: p.Z, Yaw: yaw, HP: hp, Armor: 100, Team: info.Team, Alive: alive, Connected: true, Weapon: weapon, Weapons: weapons, HasBomb: i == 4 && phase < 20, Inventory: inventory, Ammo: 30 - int(math.Max(0, phase-15))%23, Reserve: 90, Money: 850 + (i%5)*750, Helmet: true, DefuseKit: info.Team == 3 && i%2 == 0, Flash: flash, Crouching: movement == "crouch", Movement: movement})
 		}
 		for _, u := range d.Utilities {
 			if u.Round != r+1 || t < u.Start || t >= u.Detonate {
@@ -192,9 +197,35 @@ func sampleWeapon(player int) string {
 	return []string{"AK-47", "AWP", "SG 553", "MAC-10", "AK-47", "M4A1", "AWP", "AUG", "MP9", "M4A4"}[player%10]
 }
 
-func samplePlayerPosition(player int, phase float64) Position {
-	a := float64(player)*.59 + phase*.045
+func samplePlayerPose(player int, phase float64) (Position, float64, string) {
+	type pace struct {
+		name string
+		rate float64
+	}
+	first, second := pace{"run", .16}, pace{"walk", .07}
+	if player%2 == 1 {
+		first, second = second, first
+	}
+	middle := second
+	if player%3 == 1 {
+		middle = pace{"crouch", .035}
+	}
+	a := float64(player) * .59
+	start, movement := 0.0, "idle"
+	for _, segment := range [...]struct {
+		end  float64
+		pace pace
+	}{
+		{3, pace{"idle", 0}}, {9, first}, {13, middle}, {32, second},
+	} {
+		a += (math.Min(phase, segment.end) - start) * segment.pace.rate
+		if phase < segment.end {
+			movement = segment.pace.name
+			break
+		}
+		start = segment.end
+	}
 	px := 490 + math.Cos(a)*(190+float64(player%3)*40)
 	py := 490 + math.Sin(a)*(210+float64(player%2)*50)
-	return Position{X: rounded(-3230 + px*5), Y: rounded(1713 - py*5), Z: 0}
+	return Position{X: rounded(-3230 + px*5), Y: rounded(1713 - py*5), Z: 0}, rounded(-a * 180 / math.Pi), movement
 }

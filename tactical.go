@@ -44,8 +44,9 @@ func (z tacticalZone) contains(p *Position) bool {
 }
 
 type tacticalFrame struct {
-	Time    float64  `json:"time"`
-	Players [][6]int `json:"players"` // name index, X, Y, Z, side, HP
+	Time     float64        `json:"time"`
+	Players  [][6]int       `json:"players"`            // name index, X, Y, Z, side, HP
+	Movement map[int]string `json:"movement,omitempty"` // keyed by the player name index
 }
 
 type tacticalHit struct {
@@ -146,6 +147,12 @@ func tacticalClip(frames []*Frame, start, end float64, index map[string]int) []t
 				continue
 			}
 			row.Players = append(row.Players, [6]int{id, int(math.Round(p.X)), int(math.Round(p.Y)), int(math.Round(p.Z)), p.Team, p.HP})
+			if p.Movement != "" {
+				if row.Movement == nil {
+					row.Movement = make(map[int]string)
+				}
+				row.Movement[id] = p.Movement
+			}
 		}
 		clip = append(clip, row)
 	}

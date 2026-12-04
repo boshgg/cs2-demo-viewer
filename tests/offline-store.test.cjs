@@ -82,7 +82,7 @@ function load(indexedDB, options = {}) {
         assert.equal(req.file.type,'application/json');
         return send({type:'evidence',id:req.id,match:{team:req.team},spatial:{}});
       }
-      const result = {type:'result',id:req.id,map:'de_ancient'};
+      const result = {type:'result',id:req.id,map:'de_ancient',movementVersion:options.movementVersion ?? 1};
       for (const key of ['replay','analysis','statistics']) {
         if (options.omit === key) continue;
         result[key] = new TextEncoder().encode(JSON.stringify({id:req.id,kind:key,map:result.map}));
@@ -184,7 +184,7 @@ test('a ZIP imports every member with a stable separate offline ID and source pa
   assert.equal(page.network.length,0);
 });
 
-test('reselecting a legacy file backfills its hash in place and keeps its replay and ID', async () => {
+test('reselecting an older offline demo upgrades movement in place and preserves the cached replay if the parser is stale', async () => {
   const db = indexFactory(), page = load(db);
   const bytes = 'old demo', id = 'local-'+digest(digest(bytes)).slice(0,24);
   await page.store.catalog();
@@ -199,12 +199,25 @@ test('reselecting a legacy file backfills its hash in place and keeps its replay
   });
   const listBefore = await (await page.fetch('/api/library/demos')).json();
   assert.match(listBefore.identityMessage,/旧离线缓存/);
-  assert.equal((await upload(page,new File([bytes],'renamed.dem'))).id,id);
+  const file = new File([bytes],'renamed.dem');
+  const staleParser = load(db,{movementVersion:0});
+  assert.equal((await upload(staleParser,file)).id,id);
+  assert.match((await waitReady(staleParser,id,'error')).error,/旧解析器/);
+  assert.equal((await staleParser.store.catalog()).demos[0].status,'ready');
+  assert.deepEqual(await (await staleParser.fetch('/api/demos/'+id)).json(),{original:true});
+  assert.equal((await staleParser.fetch('/api/demos/'+id,{method:'DELETE'})).status,204);
+  assert.deepEqual(await (await page.fetch('/api/demos/'+id)).json(),{original:true});
+
+  assert.equal((await upload(page,file)).id,id);
+  assert.equal((await waitReady(page,id)).movementVersion,1);
   const [row] = (await page.store.catalog()).demos;
   assert.equal(row.contentSHA256,digest(bytes));
+  assert.equal(row.name,'old.dem');
   assert.equal(row.sourceCount,2);
-  assert.deepEqual(await (await page.fetch('/api/demos/'+id)).json(),{original:true});
-  assert.equal(page.messages.some(m => m.type === 'parse'),false);
+  assert.equal(row.analysis,true);
+  assert.deepEqual(await (await page.fetch('/api/demos/'+id)).json(),{id,kind:'replay',map:'de_ancient'});
+  assert.equal((await upload(page,file)).shared,true);
+  assert.equal(page.messages.filter(m => m.type === 'parse').length,1);
 });
 
 test('local derived reports migrate forward and a late worker cannot overwrite a newer report', async () => {

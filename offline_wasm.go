@@ -200,7 +200,7 @@ func processBrowserFile(req js.Value) error {
 	if err != nil {
 		return err
 	}
-	req.Get("metadata").Invoke(replay.Name, replay.Map)
+	req.Get("metadata").Invoke(replay.Name, replay.Map, replay.MovementVersion)
 	if isArchive {
 		// The parser can stop at a demo end marker before ZIP validates its CRC.
 		if _, err := io.Copy(io.Discard, src); err != nil {

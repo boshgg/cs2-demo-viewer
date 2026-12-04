@@ -1,5 +1,7 @@
 package main
 
+const currentMovementVersion = 1
+
 type DemoData struct {
 	ID                string        `json:"id"`
 	Name              string        `json:"name"`
@@ -17,6 +19,7 @@ type DemoData struct {
 	Warnings          []string      `json:"warnings"`
 	Synthetic         bool          `json:"synthetic,omitempty"`
 	StatisticsVersion int           `json:"statisticsVersion,omitempty"`
+	MovementVersion   int           `json:"movementVersion,omitempty"`
 }
 
 type PlayerInfo struct {
@@ -48,6 +51,7 @@ type PlayerFrame struct {
 	Flash     float64         `json:"flash"`
 	Scoped    bool            `json:"scoped"`
 	Crouching bool            `json:"crouching"`
+	Movement  string          `json:"movement,omitempty"`
 }
 
 // Weapon is the active item; Weapons is the carried firearm loadout. Grenades

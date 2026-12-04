@@ -91,6 +91,27 @@ test('raw imports, local parse/status and replay always terminate in the browser
   assert.equal(browserCalls.length,4);
   assert.equal(browserCalls[0][1].body,file);
 });
+test('reparse forwards only explicitly selected server IDs even when the same demo is also cached locally', async () => {
+  const hash = 'ab'.repeat(32), requests = [];
+  const row = id => ({id,name:'game.dem',contentSHA256:hash,status:'ready'});
+  const network = async (url, options) => {
+    if (url === '/api/library/demos') return Response.json({demos:[row(onlineId)]});
+    assert.equal(url,'/api/library/reparse');
+    requests.push(JSON.parse(options.body).ids);
+    return Response.json({queued:[onlineId],active:[],skipped:[]},{status:202});
+  };
+  const router = createSources(network,{catalog:async()=>({demos:[row(localId)]})});
+  const selected = ids => router.fetch('/api/library/reparse',{method:'POST',body:JSON.stringify({ids})});
+  assert.equal((await (await router.fetch('/api/library/demos')).json()).demos.length,1);
+  for (const ids of [undefined,[],[null]]) assert.equal((await selected(ids)).status,400);
+  const local = await (await selected([localId])).json();
+  assert.match(local.skipped[0].error,/重新选择原始 DEM/);
+  assert.equal(requests.length,0);
+  const mixed = await (await selected([onlineId,localId,onlineId])).json();
+  assert.deepEqual(mixed.queued,[onlineId]);
+  assert.deepEqual(mixed.skipped,local.skipped);
+  assert.deepEqual(requests,[[onlineId]]);
+});
 test('joining and leaving an online map analysis only changes the browser selection', async () => {
   const {router,networkCalls} = setup();
   const ids = async () => (await (await router.fetch('/api/analyses')).json()).demos.map(d=>d.id);

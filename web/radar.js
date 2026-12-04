@@ -294,6 +294,7 @@
     }
     function drawPlayers(tr) {
       const s = getState(), radius = Number($('marker-size')?.value) || 6;
+      const showMovement = $('show-movement').checked;
       const round = s.data.frames[s.frameIndex].round, deaths = new Map();
       for (const e of s.data.killEvents || []) if (e.round === round && e.t <= s.t && validPoint(e.victimPos)) deaths.set(String(e.victimId), e);
       const players = interpolatedPlayers().map(p => !p.alive && deaths.has(String(p.id)) ? { ...p, ...deaths.get(String(p.id)).victimPos } : p)
@@ -333,17 +334,21 @@
           if (!crowded && p.flash > .1) {ctx.strokeStyle = '#fffde5';ctx.lineWidth = 2;ctx.beginPath();ctx.arc(0, 0, r + 5, 0, Math.PI * 2);ctx.stroke();}
         }
         ctx.restore();hitTargets.push({ ...pos, radius: Math.max(r + 3, 6), kind: 'player', data: p });
-        if ($('show-names').checked || $('map-guns')?.checked && p.alive || selected) labels.push({ pos, p, selected, color, dim });
+        const movement = showMovement ? window.ReplayMovement.label(p) : '';
+        if ($('show-names').checked || $('map-guns')?.checked && p.alive || movement || selected) {
+          labels.push({ pos, p, selected, color, dim, movement });
+        }
       }
       const items = labels.map(label => {
-        const {pos,p,selected} = label;
+        const {pos,p,selected,movement} = label;
         const id = String(p.id), name = s.players.get(id)?.name || p.name || '玩家';
         const showName = $('show-names').checked || selected, showGun = p.alive && p.weapon && $('map-guns')?.checked;
         ctx.font = '500 10px Segoe UI, Microsoft YaHei';
         let text = name;while (text.length > 1 && ctx.measureText(text).width > 86) text = text.slice(0,-1);
         if (text !== name) text = text.slice(0,-1) + '…';
         const nameWidth = showName ? ctx.measureText(text).width + 6 : 0, gunWidth = showGun ? 38 : 0;
-        return {...label,id,anchor:pos,showName,showGun,text,nameWidth,gunWidth,w:22+nameWidth+gunWidth,h:19,order:s.slots.get(id)||0};
+        const movementWidth = movement ? ctx.measureText(movement).width + 7 : 0;
+        return {...label,id,anchor:pos,showName,showGun,text,nameWidth,gunWidth,w:22+nameWidth+gunWidth+movementWidth,h:19,order:s.slots.get(id)||0};
       });
       const placements = window.ReplayLabels.place(items, {width,height,obstacles,previous:previousLabels});
       previousLabels = new Map(placements.map(b => [b.id,b]));
@@ -357,7 +362,7 @@
         ctx.strokeStyle = selected ? '#f4f8ff' : color+'bb';ctx.lineWidth = selected ? 1.6 : .8;ctx.stroke();ctx.restore();
       }
       for (const b of placements) {
-        const {p,pos,selected,color,dim,showName,showGun,text,nameWidth} = byId.get(b.id);
+        const {p,pos,selected,color,dim,showName,showGun,text,nameWidth,gunWidth,movement} = byId.get(b.id);
         labelTargets.push({...b,id:b.id});
         ctx.save();ctx.globalAlpha = dim ? .4 : s.selectedId && !selected ? .65 : 1;
         ctx.fillStyle = selected ? '#303940f5' : '#191d21ee';ctx.strokeStyle = selected ? '#f5f8ff' : p.alive ? color+'bb' : '#777a';ctx.lineWidth = selected ? 1.4 : .7;
@@ -366,6 +371,10 @@
         ctx.fillStyle = p.alive ? '#edf2f6' : '#a4a9af';ctx.font = '500 10px Segoe UI, Microsoft YaHei';ctx.textAlign = 'left';
         if (showName) ctx.fillText(text,b.x+21,b.y+b.h/2);
         if (showGun) window.ReplayIcons.draw(ctx,p.weapon,b.x+21+nameWidth+17,b.y+b.h/2,33,12,{color:'#dce3e9'});
+        if (movement) {
+          ctx.fillStyle = p.movement === 'walk' ? '#92e2d7' : '#c1cbd2';
+          ctx.fillText(movement, b.x+22+nameWidth+gunWidth, b.y+b.h/2);
+        }
         ctx.restore();
       }
       // Draw the exact selected/hovered coordinate last, even for identical positions.

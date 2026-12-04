@@ -82,6 +82,10 @@ func (a *app) reparseLibrary(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, "ids 必须是录像 ID 数组")
 		return
 	}
+	if a.hosted != nil && len(ids) == 0 {
+		apiError(w, http.StatusBadRequest, "请选择要重新解析的服务器录像。")
+		return
+	}
 	response := reparseResponse{Queued: []string{}, Active: []string{}, Skipped: []reparseSkip{}}
 	a.mu.Lock()
 	if a.ctx.Err() != nil {

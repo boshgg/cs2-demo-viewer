@@ -24,6 +24,15 @@ func TestTacticalSampleAlignedClipsAndScope(t *testing.T) {
 		if h.Round != i+1 || h.Winner != d.Rounds[i].Winner || h.Contact == nil || h.Anchor != *h.Contact || h.Entrants != 5 || h.Anchor-h.Start != 5 || h.End-h.Anchor != 10 || len(h.Frames) < 20 {
 			t.Fatalf("bad clip in round %d, entry=%g anchor=%g frames=%d", h.Round, h.Entry, h.Anchor, len(h.Frames))
 		}
+		states := map[string]bool{}
+		for _, frame := range h.Frames {
+			for _, player := range frame.Players {
+				states[frame.Movement[player[0]]] = true
+			}
+		}
+		if !states["run"] || !states["walk"] {
+			t.Fatalf("missing player movement in round %d: %v", h.Round, states)
+		}
 	}
 	q.TeamIDs = []string{"absent"}
 	res, _ = searchTacticalRounds(context.Background(), d, q)

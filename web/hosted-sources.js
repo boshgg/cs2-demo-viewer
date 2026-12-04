@@ -132,10 +132,20 @@
     }
     if (path === '/api/session-settings') return response({});
     if (path === '/api/insights/config') return response({configured:false});
-    if (path === '/api/library/reparse') {
-      const { ids } = JSON.parse(options.body);
-      const skipped = ids.map(id => ({id, reason: isLocal(id) ? '请先移除本地回放缓存，再导入原文件。' : '在线录像由服务器管理。'}));
-      return response({queued: [], active: [], skipped});
+    if (method === 'POST' && path === '/api/library/reparse') {
+      let ids;
+      try { ids = JSON.parse(options.body)?.ids; } catch { /* Return the selection error below. */ }
+      if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === 'string' && id.length)) {
+        return response({error:'请选择要重新解析的录像。'},400);
+      }
+      const selected = [...new Set(ids)];
+      const remote = selected.filter(id => !isLocal(id));
+      const skipped = selected.filter(isLocal).map(id => ({id,error:'请重新选择原始 DEM 或 ZIP 文件以更新浏览器中的回放。'}));
+      if (!remote.length) return response({queued:[],active:[],skipped},202);
+      const res = await network(input, {...options, body:JSON.stringify({ids:remote})});
+      if (!res.ok || !skipped.length) return res;
+      const result = await res.json();
+      return response({...result,skipped:[...result.skipped,...skipped]},res.status);
     }
     const parse = /^\/api\/library\/demos\/([^/]+)\/parse$/.exec(path);
     if (parse && method === 'POST') {

@@ -11,6 +11,8 @@
     'stats-refresh-library':'刷新列表', 'multi-refresh-library':'刷新列表'
   };
   for (const [id, label] of Object.entries(labels)) if (byId(id)) byId(id).textContent = label;
+  const reparseAll = byId('stats-reparse-all')?.closest('.reparse-library-actions');
+  if (reparseAll) reparseAll.hidden = true;
   const local = document.querySelector('.app-local');
   if (local) local.textContent = '服务器在线 · 浏览器离线';
   for (const label of document.querySelectorAll('label[for="file-input"], label[for="analysis-files"]')) {

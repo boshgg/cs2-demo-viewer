@@ -1,3 +1,9 @@
+## v4.14.0 · 回放人物移动状态
+
+- 比赛回放的地图标签、两队名单和玩家详情显示跑步、静步、静止、蹲行和空中。地图标签可在显示设置中开关。战术片段预览也显示移动状态。
+- 跑步和静步结合位置变化与录像记录的静步标志判定。旧缓存可重新解析，网页离线录像可重新选择原始 DEM 或 ZIP 原位更新。
+- Player movement is shown on the radar and rosters. Scrub the timeline to see when a player switches between running and walking.
+
 ## v4.13.1 · 手机端语言切换
 
 - 手机顶部第一行直接显示「中文」和「English」，点选即可切换当前页面。语言入口随页面一起显示。

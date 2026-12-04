@@ -108,11 +108,28 @@
     cache.roundKey = '';
     if (cache.context) render(cache.context);
   });
+  const movementBadges = new Map();
+  function updateMovementBadge(badge, player) {
+    const label = window.ReplayMovement.label(player);
+    if (badge.textContent === label && badge.hidden === !label) return;
+    badge.textContent = label;
+    badge.hidden = !label;
+    badge.classList.toggle('walking', player.movement === 'walk');
+  }
   function renderRoster(context) {
     const list = rosterPlayers(context);
     const signature = JSON.stringify([context.selectedId, context.frame.ctName, context.frame.tName, list.map((p) => [p.id, p.hp, p.armor, p.helmet, p.defuseKit, p.money, p.alive, p.team, p.weapon, p.weapons, p.hasBomb, p.connected, p.ammo, Math.ceil(p.flash || 0), p.inventory])]);
-    if (signature === cache.rosterKey) return;
+    if (signature === cache.rosterKey) {
+      // Movement can change between otherwise identical frames. Preserve row
+      // focus and taps while only its movement label changes.
+      for (const p of list) {
+        const badge = movementBadges.get(String(p.id));
+        if (badge) updateMovementBadge(badge, p);
+      }
+      return;
+    }
     cache.rosterKey = signature;
+    movementBadges.clear();
     for (const team of ['ct', 't']) {
       const teamPlayers = list.filter((p) => teamOf(p.team) === team && p.connected !== false).sort((a, b) => (slot(context, a.id) || 0) - (slot(context, b.id) || 0));
       $(`alive-${team}`).textContent = `${teamPlayers.filter((p) => p.alive).length} / ${teamPlayers.length}`;
@@ -133,6 +150,12 @@
         const name = el('span', 'player-name', playerName(context, p.id, p.name));
         name.title = name.textContent;
         top.append(number, name);
+        const movement = el('span', 'player-movement');
+        movement.id = 'player-movement-' + p.id;
+        row.setAttribute('aria-describedby', movement.id);
+        updateMovementBadge(movement, p);
+        movementBadges.set(String(p.id), movement);
+        top.append(movement);
         if (p.alive && p.flash > 0.1) top.append(icon('flashbang', 'player-gear-icon', `致盲 ${p.flash.toFixed(1)} 秒`));
         top.append(el('span', 'player-money', Number.isFinite(p.money) ? `$${p.money}` : '—'));
         const health = el('span', 'player-health', p.alive ? p.hp || 0 : '×');
@@ -161,7 +184,7 @@
   }
   function renderDetail(context) {
     const p = rosterPlayers(context).find((item) => String(item.id) === String(context.selectedId));
-    const signature = p ? JSON.stringify([p.id, p.hp, p.armor, p.weapon, p.ammo, p.reserve, p.money, p.helmet, p.defuseKit, p.alive, p.missingFrame, p.scoped, p.crouching, Math.ceil(p.flash || 0), p.inventory, p.hasBomb, context.round?.number, Math.floor(context.time)]) : 'empty';
+    const signature = p ? JSON.stringify([p.id, p.hp, p.armor, p.weapon, p.ammo, p.reserve, p.money, p.helmet, p.defuseKit, p.alive, p.missingFrame, p.scoped, p.crouching, p.movement, Math.ceil(p.flash || 0), p.inventory, p.hasBomb, context.round?.number, Math.floor(context.time)]) : 'empty';
     if (signature === cache.detailKey) return;
     cache.detailKey = signature;
     const container = $('player-detail');
@@ -196,13 +219,16 @@
     container.append(grid);
     const states = [];
     if (!p.alive) states.push('已阵亡');
+    else states.push(window.ReplayMovement.label(p) || '移动状态未知');
     if (p.missingFrame) states.push('当前装备数据缺失');
     if (p.alive && p.flash > 0.1) states.push(`致盲 ${Number(p.flash).toFixed(1)} 秒`);
     if (p.scoped) states.push('开镜');
-    if (p.crouching) states.push('蹲伏');
+    if (p.crouching && p.movement !== 'crouch') states.push('蹲伏');
     if (p.hasBomb) states.push('携带 C4');
-    if (!states.length) states.push('存活');
     container.append(el('div', 'detail-status', states.join(' · ')));
+    if (p.alive && !context.data.movementVersion && !p.movement) {
+      container.append(el('div', 'detail-empty', '旧缓存未记录移动状态。可在数据分析中重新解析比赛，网页离线录像可重新导入原文件。'));
+    }
     if (p.missingFrame) container.append(el('div', 'detail-empty', '当前帧没有此玩家实体；姓名与阵营保留自本回合死亡记录，未知装备和经济显示为 —。'));
     container.append(el('div', 'detail-empty', '当前突出此玩家，并筛选其地图道具；点 × 恢复全部。'));
     inventory(container, p.inventory, false);
@@ -383,6 +409,7 @@
     clock.parentElement.className = className;
   }
   function reset() {
+    movementBadges.clear();
     cache.data = null; cache.roundKey = ''; cache.rosterKey = ''; cache.detailKey = ''; cache.liveKey = ''; cache.roundButtons = []; cache.selectedId = null; cache.kills = []; cache.utilities = []; cache.killRows = []; cache.utilityRows = []; cache.context = null;
     $('live-kill-feed').replaceChildren();
     $('round-strip').replaceChildren(el('span', 'round-strip-empty', '导入 Demo 后选择回合'));

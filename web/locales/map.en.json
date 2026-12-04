@@ -1,4 +1,8 @@
 {
+  "浏览器仍在使用旧解析器，请刷新页面后重新选择录像。": "Your browser is still using the old parser. Refresh the page and select the demo again.",
+  "请选择要重新解析的服务器录像。": "Select a server demo to reparse.",
+  "请选择要重新解析的录像。": "Select a demo to reparse.",
+  "请重新选择原始 DEM 或 ZIP 文件以更新浏览器中的回放。": "Select the original DEM or ZIP file again to update the replay in this browser.",
   "CS2 Replay · 地图分析": "CS2 Replay · Map Analysis",
   "比赛回放": "Match Replay",
   "地图分析": "Map Analysis",

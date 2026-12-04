@@ -445,5 +445,13 @@
   "站点来源不匹配": "Site origin mismatch.",
   "这不是有效的 CS2 Demo 文件（需要 PBDEMS2 文件头）": "Invalid CS2 demo. The PBDEMS2 header is missing.",
   "Demo 超过 2 GB 限制": "The demo exceeds the 2 GB limit.",
-  "Demo 尚未完成解析": "The demo is still being parsed."
+  "Demo 尚未完成解析": "The demo is still being parsed.",
+  "移动状态": "Movement state",
+  "跑步": "Run",
+  "静步": "Walk",
+  "静止": "Still",
+  "蹲行": "Crouch walk",
+  "空中": "Airborne",
+  "移动状态未知": "Movement unknown",
+  "旧缓存未记录移动状态。可在数据分析中重新解析比赛，网页离线录像可重新导入原文件。": "This older cache has no movement states. Reparse the match in Statistics, or reimport the original file for an offline browser demo."
 }

@@ -87,7 +87,7 @@ func (s *hostedSite) serve(mux *http.ServeMux, w http.ResponseWriter, r *http.Re
 	case "GET /api/insights/config":
 		jsonResponse(w, 200, map[string]any{"configured": false})
 		return
-	case "GET /api/library", "GET /api/library/demos", "GET /api/analyses", "GET /api/demos/{id}", "GET /api/demos/{id}/analysis", "GET /api/demos/{id}/statistics", "GET /api/demos/{id}/status", "POST /api/library/demos/{id}/parse", "POST /api/insights/evidence", "POST /api/demos/{id}/tactics":
+	case "GET /api/library", "GET /api/library/demos", "GET /api/analyses", "GET /api/demos/{id}", "GET /api/demos/{id}/analysis", "GET /api/demos/{id}/statistics", "GET /api/demos/{id}/status", "POST /api/library/demos/{id}/parse", "POST /api/library/reparse", "POST /api/insights/evidence", "POST /api/demos/{id}/tactics":
 		if !s.isOwner(r) {
 			switch pattern {
 			case "GET /api/library", "GET /api/library/demos", "GET /api/analyses":

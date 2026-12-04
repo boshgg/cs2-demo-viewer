@@ -25,8 +25,8 @@ func TestHostedSiteSeparatesPublicAssetsPrivateCatalogAndLocalControls(t *testin
 		t.Fatal(err)
 	}
 	h := a.handler()
-	do := func(method, path, cookie string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(method, "https://boshgg.com"+path, nil)
+	doBody := func(method, path, cookie, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "https://boshgg.com"+path, strings.NewReader(body))
 		if cookie != "" {
 			r.Header.Set("Cookie", "boshgg_session="+cookie+"; other=private")
 		}
@@ -34,6 +34,7 @@ func TestHostedSiteSeparatesPublicAssetsPrivateCatalogAndLocalControls(t *testin
 		h.ServeHTTP(w, r)
 		return w
 	}
+	do := func(method, path, cookie string) *httptest.ResponseRecorder { return doBody(method, path, cookie, "") }
 	for _, path := range []string{"/api/library/demos", "/api/analyses", "/api/library"} {
 		if res := do("GET", path, ""); res.Code != 200 || !strings.Contains(res.Body.String(), "requiresLogin") {
 			t.Fatal(path, res.Code, res.Body.String())
@@ -42,10 +43,22 @@ func TestHostedSiteSeparatesPublicAssetsPrivateCatalogAndLocalControls(t *testin
 	if res := do("GET", "/api/library/demos", "owner"); res.Code != 200 || strings.Contains(res.Body.String(), "requiresLogin") {
 		t.Fatal("owner catalog")
 	}
-	for _, path := range []string{"/api/demos", "/api/insights/ask", "/api/insights/credential", "/api/library/directory", "/api/library/reparse"} {
+	for _, path := range []string{"/api/demos", "/api/insights/ask", "/api/insights/credential", "/api/library/directory"} {
 		if res := do("POST", path, "owner"); res.Code != 403 {
 			t.Fatal(path, res.Code)
 		}
+	}
+	for _, body := range []string{"", "{}", `{"ids":[]}`} {
+		if res := doBody("POST", "/api/library/reparse", "owner", body); res.Code != 400 {
+			t.Fatal("hosted reparse without explicit selection", res.Code)
+		}
+	}
+	selected := `{"ids":["match-a"]}`
+	if res := doBody("POST", "/api/library/reparse", "", selected); res.Code != 401 {
+		t.Fatal("anonymous reparse", res.Code)
+	}
+	if res := doBody("POST", "/api/library/reparse", "owner", selected); res.Code != 202 || !strings.Contains(res.Body.String(), "match-a") {
+		t.Fatal("owner reparse by ID", res.Code, res.Body.String())
 	}
 	if res := do("POST", "/api/library/demos/abc/parse", ""); res.Code != 401 {
 		t.Fatal("anonymous parse", res.Code)

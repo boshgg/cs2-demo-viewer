@@ -78,7 +78,9 @@ window.TacticalPlayer = {
           ctx.arc(px, py, 5, 0, 2 * Math.PI);
           ctx.fill();
           ctx.font = '14px sans-serif';
-          ctx.fillText(clip.names[id] || '', px + 6, py - 3);
+          const name = clip.names[id] || '';
+          const gait = window.ReplayMovement?.label({ alive: true, movement: frame.movement?.[id] });
+          ctx.fillText([name, gait].filter(Boolean).join(' · '), px + 6, py - 3);
         }
       }
       get('clock').textContent = (offset >= 0 ? '+' : '') + offset.toFixed(1) + ' 秒';

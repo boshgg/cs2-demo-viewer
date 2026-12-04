@@ -70,6 +70,18 @@ test('offline worker parses a local recording using only same-directory runtime 
     assert.equal(stats.id, replay.id);
     assert.equal(stats.map, replay.map);
     assert.equal(result.map, replay.map);
+    assert.ok(result.movementVersion >= 1);
+    assert.equal(result.movementVersion, replay.movementVersion);
+    const movementCounts = new Map();
+    for (const frame of replay.frames) {
+      for (const player of frame.players) {
+        if (!player.movement) continue;
+        assert.ok(player.alive && player.connected);
+        assert.ok(['run', 'walk', 'idle', 'crouch', 'air'].includes(player.movement));
+        movementCounts.set(player.movement, (movementCounts.get(player.movement) || 0) + 1);
+      }
+    }
+    console.log('Movement observations:', Object.fromEntries(movementCounts));
     assert.equal(analysis.roundCount, stats.rounds.length);
     assert.ok(analysis.series.length);
     const replayBytes = result.replay;

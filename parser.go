@@ -17,6 +17,7 @@ import (
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/common"
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/events"
 	"github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/msg"
+	st "github.com/markus-wa/demoinfocs-golang/v5/pkg/demoinfocs/sendtables"
 )
 
 const sampleRate = 16
@@ -24,6 +25,44 @@ const maxFrames = 120000
 const maxShots = 200000
 const maxDamageEvents = 200000
 const maxReplayEvents = 50000
+
+// CS2 demos expose the walk modifier separately from position. Compare adjacent
+// positions only to distinguish moving from standing, never to infer Shift.
+func playerMovement(pawn st.Entity, previous, position r3.Vector, dt float64) string {
+	const moveTypeWalk = 2 // Ordinary player physics, including jumps; excludes ladders and spectators.
+	if dt <= 0 || dt > 0.25 || previous == (r3.Vector{}) || position == (r3.Vector{}) {
+		return ""
+	}
+	speed := math.Hypot(position.X-previous.X, position.Y-previous.Y) / dt
+	if math.IsNaN(speed) || math.IsInf(speed, 0) || speed > 1000 {
+		return "" // A discontinuity (e.g. a teleport) is not evidence of a gait.
+	}
+	mode, _ := pawn.PropertyValue("m_MoveType")
+	flagProp, _ := pawn.PropertyValue("m_fFlags")
+	bits, ok := flagProp.Any.(uint64)
+	if mode.Any != uint64(moveTypeWalk) || !ok {
+		return ""
+	}
+	flags := common.PlayerFlags(bits)
+	if !flags.OnGround() {
+		return "air"
+	}
+	if speed < 1 { // Ignore sub-unit-per-second position jitter.
+		return "idle"
+	}
+	if flags.Ducking() {
+		return "crouch"
+	}
+	walkProp, _ := pawn.PropertyValue("m_bIsWalking")
+	walking, ok := walkProp.Any.(bool)
+	if !ok {
+		return ""
+	}
+	if walking {
+		return "walk"
+	}
+	return "run"
+}
 
 // Clock preserves elapsed time when a recording resets the server tick counter.
 type timelineClock struct {
@@ -102,7 +141,7 @@ func parseDemoReader(ctx context.Context, source io.Reader, size int64, id, name
 	cfg.MsgQueueBufferSize = 0 // bounded, deterministic event dispatch
 	p := demo.NewParserWithConfig(reader, cfg)
 	defer p.Close()
-	d := &DemoData{ID: id, Name: name, SampleRate: sampleRate, StatisticsVersion: 1, Players: []PlayerInfo{}, Rounds: []Round{}, Frames: []Frame{}, Events: []Event{}, Shots: []Shot{}, Damage: []DamageEvent{}, Utilities: []Utility{}, Warnings: []string{}}
+	d := &DemoData{ID: id, Name: name, SampleRate: sampleRate, StatisticsVersion: 1, MovementVersion: currentMovementVersion, Players: []PlayerInfo{}, Rounds: []Round{}, Frames: []Frame{}, Events: []Event{}, Shots: []Shot{}, Damage: []DamageEvent{}, Utilities: []Utility{}, Warnings: []string{}}
 	players := map[string]PlayerInfo{}
 	seenWarnings := map[string]bool{}
 	warn := func(s string) {
@@ -116,6 +155,7 @@ func parseDemoReader(ctx context.Context, source io.Reader, size int64, id, name
 	roundTimeLimit := 0
 	bombState := "dropped"
 	lastSample := -1.0
+	previousPositions, currentPositions := map[st.Entity]r3.Vector{}, map[st.Entity]r3.Vector{}
 	limited := false
 	lastActiveWeapons := map[string]activeWeaponObservation{}
 	var pendingEconomy *EconomySnapshot
@@ -303,11 +343,20 @@ func parseDemoReader(ctx context.Context, source io.Reader, size int64, id, name
 			}
 		}
 		b := gs.Bomb()
+		previousPositions, currentPositions = currentPositions, previousPositions
+		clear(currentPositions)
+		if newRound {
+			clear(previousPositions)
+		}
 		for _, pl := range playing {
-			if pl == nil || pl.Entity == nil || pl.PlayerPawnEntity() == nil {
+			if pl == nil || pl.Entity == nil {
 				continue
 			}
-			pos := pl.Position()
+			pawn := pl.PlayerPawnEntity()
+			if pawn == nil {
+				continue
+			}
+			pos := pawn.Position()
 			pid := playerID(pl)
 			players[pid] = PlayerInfo{ID: pid, Name: pl.Name, Team: int(pl.Team)}
 			weapon := ""
@@ -316,7 +365,13 @@ func parseDemoReader(ctx context.Context, source io.Reader, size int64, id, name
 				weapon = w.String()
 				ammo, reserve = w.AmmoInMagazine(), w.AmmoReserve()
 			}
-			frame.Players = append(frame.Players, PlayerFrame{ID: pid, X: rounded(pos.X), Y: rounded(pos.Y), Z: rounded(pos.Z), Yaw: rounded(float64(pl.ViewDirectionX())), HP: pl.Health(), Armor: pl.Armor(), Team: int(pl.Team), Alive: pl.IsAlive(), Weapon: weapon, HasBomb: b != nil && b.Carrier == pl, Connected: pl.IsConnected,
+			alive := pl.IsAlive()
+			movement := ""
+			if alive && pl.IsConnected {
+				movement = playerMovement(pawn, previousPositions[pawn], pos, t-lastSample)
+				currentPositions[pawn] = pos
+			}
+			frame.Players = append(frame.Players, PlayerFrame{ID: pid, X: rounded(pos.X), Y: rounded(pos.Y), Z: rounded(pos.Z), Yaw: rounded(float64(pl.ViewDirectionX())), HP: pl.Health(), Armor: pl.Armor(), Team: int(pl.Team), Alive: alive, Weapon: weapon, HasBomb: b != nil && b.Carrier == pl, Connected: pl.IsConnected, Movement: movement,
 				Weapons: playerWeapons(pl), Inventory: playerGrenades(pl), Ammo: ammo, Reserve: reserve, Money: pl.Money(), Helmet: pl.HasHelmet(), DefuseKit: pl.HasDefuseKit(), Flash: rounded(pl.FlashDurationTimeRemaining().Seconds()), Scoped: pl.IsScoped(), Crouching: pl.IsDucking()})
 		}
 		if len(frame.Players) == 0 {
