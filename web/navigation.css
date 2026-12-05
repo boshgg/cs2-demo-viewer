@@ -36,6 +36,13 @@
 .app-brand-mark { font-size: 22px; }
 .app-brand-name { font-size: 17px; letter-spacing: -.5px; }
 .app-brand-name b { font-weight: 700; }
+.app-brand-version {
+  color: #a6b6c3;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
 .app-brand-name small {
   display: block;
   margin-top: 4px;

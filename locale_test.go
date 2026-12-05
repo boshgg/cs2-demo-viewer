@@ -95,6 +95,10 @@ func TestEnglishAssetsCompileAndShareNavigation(t *testing.T) {
 		}
 		chinese := localRequest(handler, http.MethodGet, "/"+page+replayLinkQuery).Body.String()
 		checkLanguageLinks(t, chinese, "/", page, "zh")
+		versionLabel := `class="app-brand-version">v` + appVersion + `</span>`
+		if !strings.Contains(chinese, versionLabel) || !strings.Contains(english, versionLabel) {
+			t.Errorf("missing viewer version in the navigation for %q", page)
+		}
 		if !strings.Contains(chinese, ">比赛回放<") || !strings.Contains(chinese, `lang="zh-CN"`) {
 			t.Errorf("Chinese UI missing at /%s", page)
 		}

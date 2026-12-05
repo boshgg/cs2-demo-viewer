@@ -256,7 +256,7 @@ func (a *app) handler() http.Handler {
 				if english {
 					source = strings.Replace(source, `lang="zh-CN"`, `lang="en"`, 1)
 				}
-				source = strings.NewReplacer(`href="/`, `href="`+prefix, `src="/`, `src="`+prefix).Replace(source)
+				source = strings.NewReplacer(`href="/`, `href="`+prefix, `src="/`, `src="`+prefix, "{{viewerVersion}}", appVersion).Replace(source)
 			} else {
 				w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 			}
