@@ -52,6 +52,14 @@
     const normalized = (items || []).map((item, index) => ({ ...item, anchor: { ...item.anchor, x: finite(item.anchor?.x), y: finite(item.anchor?.y) }, w: Math.max(1, finite(item.w, 80)), h: Math.max(1, finite(item.h, 18)), _index: index }));
     const ordered = normalized.slice().sort((a, b) => finite(b.priority) - finite(a.priority) || finite(a.order, a._index) - finite(b.order, b._index) || String(a.id).localeCompare(String(b.id)));
     const fits = (box, placed, gap) => box.x >= -.001 && box.y >= -.001 && box.x + box.w <= width + .001 && box.y + box.h <= height + .001 && !obstacles.some(r => intersect(box, r, 1)) && !placed.some(r => intersect(box, r, gap));
+    function directlyAbove(item, placed, gap) {
+      if (!Number.isFinite(item.anchorGap)) return null;
+      const box = { ...item, x: clamp(item.anchor.x - item.w / 2, 0, width - item.w),
+        y: item.anchor.y - item.anchorGap - item.h, overflow: false };
+      if (!fits(box, placed, gap)) return null;
+      box.leader = [item.anchor, { x: clamp(item.anchor.x, box.x, box.x + box.w), y: box.y + box.h }];
+      return box;
+    }
     // Most animation frames merely translate an already-valid arrangement.
     // Preserve its relative geometry in O(n²), avoiding candidate generation and
     // leader-routing searches at 60 FPS. Every rectangle is revalidated against
@@ -59,6 +67,8 @@
     if (previous && normalized.length) {
       const translated = [];
       for (const item of ordered) {
+        const above = directlyAbove(item, translated, 1);
+        if (above) { translated.push(above); continue; }
         const before = old(item.id);
         if (!before || before.overflow || !before.anchor || Math.abs(before.w - item.w) > .01 || Math.abs(before.h - item.h) > .01 || distance(before.anchor, item.anchor) > 12) break;
         const dx = item.anchor.x - before.anchor.x, dy = item.anchor.y - before.anchor.y;
@@ -88,6 +98,8 @@
     }
     function search(item, placed, gap, scan, stable = true, packing = false) {
       if (item.w > width || item.h > height) return null;
+      const above = !packing && directlyAbove(item, placed, gap);
+      if (above) return above;
       const maxX = width - item.w, maxY = height - item.h, seen = new Set();
       let best = null;
       const add = (x, y) => {

@@ -1,3 +1,8 @@
+## v4.15.1 · 更小的回放雷达名牌
+
+- 人物圆点旁使用半透明的小号队色名牌，当前手持武器以剪影叠在名字上方。可在「显示设置」中分别开关名字和武器。
+- The replay radar now shows a small translucent team-colored name tag with the weapon silhouette above it. Player names and weapons can be toggled separately in display settings.
+
 ## v4.15.0 · 公开在线录像库
 
 - 访客打开录像库即可选看服务器上的比赛、跳转到指定回合并查看地图分析和比赛统计。首次打开时按需解析，后续访客共享已生成的回放。
