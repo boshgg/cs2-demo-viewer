@@ -1,6 +1,6 @@
 # 地图资源与坐标
 
-本地查看器内置 9 张 CS2 地图的雷达图；Nuke、Train、Vertigo 含上下层。所有图片与标定来自同一份 [Awpy 官方地图数据 release 2000935](https://github.com/pnxenopoulos/awpy-data/releases/tag/2000935)，下载日期为 2026-10-25。运行查看器不需要访问外网。
+本地查看器内置 10 张 CS2 地图的雷达图，Nuke、Train、Vertigo 含上下层。所有图片与标定来自同一份 [Awpy 官方地图数据 release 2000935](https://github.com/pnxenopoulos/awpy-data/releases/tag/2000935)。运行查看器不需要访问外网。
 
 ## 固定来源
 
@@ -14,7 +14,7 @@
 - 坐标原表：[map_data.json](https://github.com/pnxenopoulos/awpy-data/releases/download/2000935/map_data.json)
 - 上游原始元数据保存在 `web/maps/upstream-map-data.json` 和 `web/maps/upstream-manifest.json`，应用使用转换后的 `web/maps/manifest.json`。
 
-图片直接从原包解出，没有缩放、裁切或重绘；12 张 PNG 均已验证为 **1024 × 1024**。
+图片直接从原包解出，没有缩放、裁切或重绘。13 张 PNG 均为 **1024 × 1024**。
 
 ## 坐标约定
 
@@ -34,6 +34,7 @@ pixelY = (posY - worldY) / scale
 | Dust II | -2476 | 3239 | 4.4 | — |
 | Nuke | -3453 | 2887 | 7 | `z < -495` |
 | Ancient | -2953 | 2164 | 5 | — |
+| Cache | -2000 | 3250 | 5.5 | — |
 | Anubis | -2796 | 3328 | 5.22 | — |
 | Vertigo | -3168 | 1762 | 4 | `z < 11700` |
 | Overpass | -4831 | 1781 | 5.2 | — |

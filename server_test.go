@@ -80,7 +80,7 @@ func acceptedDemoID(t *testing.T, w *httptest.ResponseRecorder) string {
 
 func TestLocalViewerAssetsAndAccess(t *testing.T) {
 	_, h := testViewer(t)
-	for _, path := range []string{"/api/health", "/", "/app.js", "/maps/de_mirage.png", "/api/maps/de_mirage"} {
+	for _, path := range []string{"/api/health", "/", "/app.js", "/maps/de_mirage.png", "/api/maps/de_mirage", "/maps/de_cache.png", "/api/maps/de_cache"} {
 		t.Run(path, func(t *testing.T) {
 			w := localRequest(h, http.MethodGet, path)
 			if w.Code != http.StatusOK || w.Body.Len() == 0 {

@@ -176,7 +176,7 @@ v4.1.1 的逐次死亡列表支持“扣分最多优先”排序，以及“只�
 
 ## 地图与显示范围
 
-内置 Mirage、Inferno、Dust II、Nuke、Ancient、Anubis、Vertigo、Overpass、Train 九张地图，包含 Nuke / Vertigo / Train 下层图片。地图图片及坐标来自同一版本的 Awpy 数据包，详见 [MAP_SOURCES.md](MAP_SOURCES.md)。
+内置 Mirage、Inferno、Dust II、Nuke、Ancient、Cache、Anubis、Vertigo、Overpass、Train 十张地图，包含 Nuke / Vertigo / Train 下层图片。地图图片及坐标来自同一版本的 Awpy 数据包，详见 [MAP_SOURCES.md](MAP_SOURCES.md)。
 
 不在列表内的地图仍可解析，但以玩家坐标网格显示。历史 Demo 与现有地图版本可能存在位置偏差；雷达图不会自动按历史游戏版本更换。
 

@@ -29,6 +29,16 @@
     "radarSize": 1024,
     "sourceVersion": "2000935"
   },
+  "de_cache": {
+    "name": "de_cache",
+    "displayName": "Cache",
+    "radar": "/maps/de_cache.png",
+    "posX": -2000.0,
+    "posY": 3250.0,
+    "scale": 5.5,
+    "radarSize": 1024,
+    "sourceVersion": "2000935"
+  },
   "de_nuke": {
     "name": "de_nuke",
     "displayName": "Nuke",
