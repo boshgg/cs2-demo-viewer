@@ -70,6 +70,9 @@ func nativeBrokerAlive(dir string) bool {
 
 // Only remove the helper's known state files, after its Windows lock is gone.
 func clearNativeSession(dir string) {
+	if st, err := os.Lstat(dir); err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+		return
+	}
 	for _, field := range []string{"started", "request", "ack", "error", "library.lock"} {
 		_ = os.Remove(filepath.Join(dir, field))
 	}
@@ -85,6 +88,9 @@ func waitNativeState(ctx context.Context, dir, field, expected string) error {
 		}
 		if message := readNativeState(dir, "error"); message != "" {
 			return errors.New(message)
+		}
+		if field == "ack" && !nativeBrokerAlive(dir) {
+			return errors.New("CS2 回放已关闭，请重新打开本回合 / The CS2 replay session closed. Open this round again.")
 		}
 		select {
 		case <-ctx.Done():
@@ -120,8 +126,8 @@ func startNativeSession(ctx context.Context, root string) error {
 	return waitNativeState(ctx, dir, "started", token)
 }
 
-// Each independent helper can only ring a doorbell. The broker never reads
-// or forwards command text from its state directory.
+// Each helper writes a nonce. The broker never reads or forwards command
+// text from its state directory.
 func signalNativeRound(ctx context.Context, dir string) error {
 	nonce := newNativeToken()
 	if err := writeNativeAtomic(filepath.Join(dir, "request"), []byte(nonce)); err != nil {

@@ -7,7 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
+	"syscall"
+	"time"
 	"unicode"
 )
 
@@ -69,7 +72,15 @@ func writeNativeAtomic(target string, body []byte) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return os.Rename(tmp.Name(), target)
+	// Windows readers can briefly hold a handle without FILE_SHARE_DELETE.
+	// They must finish reading before the complete replacement can be renamed.
+	for attempt := 0; ; attempt++ {
+		err = os.Rename(tmp.Name(), target)
+		if runtime.GOOS != "windows" || attempt == 5 || (!errors.Is(err, syscall.Errno(32)) && !errors.Is(err, os.ErrPermission)) {
+			return err
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 var libraryPathLine = regexp.MustCompile(`(?m)^\s*"(?:path|[0-9]+)"[ \t]+"([^"\r\n]+)"[ \t]*\r?$`)
