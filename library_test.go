@@ -84,6 +84,15 @@ func writeSessionManifest(t *testing.T, dir string, m sessionManifest) string {
 	}
 	return path
 }
+func TestNextLibraryRevisionAvoidsReusingActiveCachePath(t *testing.T) {
+	id := fmt.Sprintf("%024x", 99)
+	// Model a system clock that has not advanced to the last revision.
+	stamp := time.Now().Add(time.Hour).UnixNano()
+	if got := nextLibraryRevision(id, fmt.Sprintf("%s-%d", id, stamp)); got != fmt.Sprintf("%s-%d", id, stamp+1) {
+		t.Fatal(got)
+	}
+}
+
 func writeLocalDemo(t *testing.T, dir, name string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)

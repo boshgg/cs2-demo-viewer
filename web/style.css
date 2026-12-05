@@ -25,3 +25,21 @@ main{height:calc(100dvh - 54px);display:flex;flex-direction:column;position:rela
 .movement-key li { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 11px; }
 .movement-key canvas { width: 24px; height: 22px; flex: none; }
 .movement-key small { display: block; font-size: 10px; line-height: 1.4; color: #a2b1c0; }
+
+#native-play-round, #native-play-link {
+  align-self: center;
+  flex: none;
+  padding: 4px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.native-play-feedback {
+  padding: 5px 14px;
+  color: #c7d5e1;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.native-play-feedback a { color: var(--accent); }
+#native-play-note { margin: 4px 14px 0; color: #a6b6c3; font-size: 11px; line-height: 1.4; text-align: right; }

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"sort"
-	"time"
 )
 
 type reparseState struct {
@@ -135,7 +134,7 @@ func (a *app) reparseLibrary(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		ctx, cancel := context.WithCancel(a.ctx)
-		revision := fmt.Sprintf("%s-%d", j.ID, time.Now().UnixNano())
+		revision := nextLibraryRevision(j.ID, j.Revision)
 		stage := &job{ID: j.ID, Revision: revision, Name: j.Name, name: j.name, Map: j.Map, Analysis: j.Analysis, Status: "queued", source: j.source, ownedSource: j.ownedSource, sourceSize: j.sourceSize, sourceModTime: j.sourceModTime, contentSHA256: j.contentSHA256, catalog: j.catalog, created: j.created, ctx: ctx, cancel: cancel, reparseBase: j, reparseBaseRevision: j.Revision}
 		stage.result, stage.analysisResult = jobCachePaths(a.root, j.ID, revision)
 		stage.stopBaseCancellation = context.AfterFunc(j.ctx, cancel)

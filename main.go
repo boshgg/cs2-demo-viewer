@@ -31,6 +31,25 @@ func canReuseViewer(health viewerHealth) bool {
 }
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "-native-session" {
+		if len(os.Args) != 3 {
+			log.Fatal("Expected a CS2 Replay session identifier")
+		}
+		if err := runNativeSession(os.Args[2]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "-native-link" {
+		if len(os.Args) != 3 {
+			log.Fatal("Expected a single CS2 Replay link")
+		}
+		if err := handleNativeLink(context.Background(), os.Args[2]); err != nil {
+			showNativeError(err)
+			os.Exit(1)
+		}
+		return
+	}
 	port := flag.Int("port", 8765, "Preferred local HTTP port (automatically changes if unavailable)")
 	open := flag.Bool("open", false, "Open the viewer in the default browser")
 	mcp := flag.Bool("mcp", false, "Run the local MCP server on stdin/stdout")
@@ -59,6 +78,11 @@ func main() {
 	}
 	if *port < 1 || *port > 65535 {
 		log.Fatal("invalid port")
+	}
+	if hosted == nil && *restore == "" {
+		if err := registerNativeProtocol(executable); err != nil {
+			log.Printf("Register CS2 Replay link: %v", err)
+		}
 	}
 	var listener net.Listener
 	var url string

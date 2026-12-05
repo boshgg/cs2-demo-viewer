@@ -396,7 +396,11 @@ func parseDemoReader(ctx context.Context, source io.Reader, size int64, id, name
 				}
 			}
 			if newRound {
-				d.Rounds = append(d.Rounds, Round{Number: n, Start: rounded(t), TimeLimit: roundTimeLimit})
+				round := Round{Number: n, Start: rounded(t), TimeLimit: roundTimeLimit}
+				if tick := gs.IngameTick(); tick >= 0 {
+					round.StartTick = &tick
+				}
+				d.Rounds = append(d.Rounds, round)
 			}
 			pendingRound = false
 		}

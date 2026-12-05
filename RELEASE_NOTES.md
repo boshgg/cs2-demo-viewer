@@ -1,3 +1,10 @@
+## v4.16.0 · 在 CS2 播放当前回合
+
+- 在 Windows 的 2D 回放页选择真实比赛的一个回合，点击「在 CS2 播放本回合」。网页版首次使用时，解压此版本并启动一次桌面 Viewer，以注册回放链接。
+- 由 Viewer 启动的游戏使用临时回放专用模式，可连续切换回合。要打匹配，请关闭回放会话并从 Steam 正常启动 CS2。
+- Select a round in a real match and choose **Play this round in CS2**. To use the website on Windows, extract this release and start the desktop viewer once. Online demos are downloaded on demand for game playback. Browser-local demos stay on the computer.
+- Subsequent clicks reuse the replay session. To return to matchmaking, close the session and start CS2 normally from Steam.
+
 ## v4.15.1 · 更小的回放雷达名牌
 
 - 人物圆点旁使用半透明的小号队色名牌，当前手持武器以剪影叠在名字上方。可在「显示设置」中分别开关名字和武器。

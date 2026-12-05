@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"time"
 )
 
 type localLibraryFile struct {
@@ -269,7 +268,7 @@ func (a *app) parseLibraryDemo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
-	next := &job{ID: j.ID, Revision: fmt.Sprintf("%s-%d", j.ID, time.Now().UnixNano()), Name: j.Name, name: j.name, Map: j.Map, Analysis: j.Analysis || mode == "analysis", Status: "queued", Message: "已选择录像，等待解析", source: j.source, ownedSource: j.ownedSource, sourceSize: j.sourceSize, sourceModTime: j.sourceModTime, contentSHA256: j.contentSHA256, catalog: true, created: j.created, ctx: ctx, cancel: cancel}
+	next := &job{ID: j.ID, Revision: nextLibraryRevision(j.ID, j.Revision), Name: j.Name, name: j.name, Map: j.Map, Analysis: j.Analysis || mode == "analysis", Status: "queued", Message: "已选择录像，等待解析", source: j.source, ownedSource: j.ownedSource, sourceSize: j.sourceSize, sourceModTime: j.sourceModTime, contentSHA256: j.contentSHA256, catalog: true, created: j.created, ctx: ctx, cancel: cancel}
 	next.result, next.analysisResult = jobCachePaths(a.root, next.ID, next.Revision)
 	j.cancel()
 	j.mu.Unlock()
@@ -335,7 +334,7 @@ func (a *app) snapshotSelectedSource(j *job, sources []librarySource, directory 
 			lastErr = err
 			continue
 		}
-		file, hash, err := a.extractArchiveMember(member, source.Source, info)
+		file, hash, err := a.extractArchiveMember(j.ctx, member, source.Source, info)
 		archive.Close()
 		if err == nil && (hash != source.ContentSHA256 || j.ctx.Err() != nil) {
 			_ = os.Remove(file)

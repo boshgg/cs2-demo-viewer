@@ -174,6 +174,7 @@ type Frame struct {
 
 type Round struct {
 	Economy   *EconomySnapshot `json:"economy,omitempty"`
+	StartTick *int             `json:"startTick,omitempty"`
 	Number    int              `json:"number"`
 	Start     float64          `json:"start"`
 	End       float64          `json:"end"`

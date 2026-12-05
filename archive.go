@@ -202,7 +202,7 @@ func (a *app) scanArchive(file string, info os.FileInfo, result *libraryScan) er
 			result.Unchanged++
 			continue
 		}
-		extracted, hash, err := a.extractArchiveMember(member, file, info)
+		extracted, hash, err := a.extractArchiveMember(a.ctx, member, file, info)
 		if err != nil {
 			result.Errors = append(result.Errors, filepath.Base(file)+" / "+member.Name+"："+err.Error())
 			continue
@@ -221,7 +221,7 @@ func (a *app) scanArchive(file string, info os.FileInfo, result *libraryScan) er
 	return nil
 }
 
-func (a *app) extractArchiveMember(member *zip.File, source string, expected os.FileInfo) (file, hash string, err error) {
+func (a *app) extractArchiveMember(ctx context.Context, member *zip.File, source string, expected os.FileInfo) (file, hash string, err error) {
 	if member.UncompressedSize64 == 0 || member.UncompressedSize64 > uint64(maxUploadBytes) || !safeArchiveMember(member.Name) || !member.Mode().IsRegular() {
 		return "", "", fmt.Errorf("不支持的 ZIP 成员")
 	}
@@ -241,7 +241,7 @@ func (a *app) extractArchiveMember(member *zip.File, source string, expected os.
 		}
 	}()
 	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(output, h), io.LimitReader(contextReader{a.ctx, input}, maxUploadBytes+1))
+	n, err := io.Copy(io.MultiWriter(output, h), io.LimitReader(contextReader{ctx, input}, maxUploadBytes+1))
 	if closeErr := output.Close(); err == nil {
 		err = closeErr
 	}
@@ -329,12 +329,14 @@ func (a *app) registerSource(source librarySource, name, parseFile string, owned
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
 	analysis := false
+	previousRevision := ""
 	if existing != nil {
 		existing.mu.Lock()
 		analysis = existing.Analysis
+		previousRevision = existing.Revision
 		existing.mu.Unlock()
 	}
-	j := &job{ID: id, Revision: fmt.Sprintf("%s-%d", id, time.Now().UnixNano()), Name: name, name: name, Analysis: analysis, Status: "discovered", Message: "已发现录像，选择后解析", source: parseFile, ownedSource: owned, contentSHA256: source.ContentSHA256, catalog: true, sourceSize: source.MemberSize, sourceModTime: source.SourceModTime, created: created, ctx: ctx, cancel: cancel}
+	j := &job{ID: id, Revision: nextLibraryRevision(id, previousRevision), Name: name, name: name, Analysis: analysis, Status: "discovered", Message: "已发现录像，选择后解析", source: parseFile, ownedSource: owned, contentSHA256: source.ContentSHA256, catalog: true, sourceSize: source.MemberSize, sourceModTime: source.SourceModTime, created: created, ctx: ctx, cancel: cancel}
 	j.result, j.analysisResult = jobCachePaths(a.root, j.ID, j.Revision)
 	if existing != nil {
 		existing.cancel()

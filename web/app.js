@@ -9,6 +9,9 @@
     start: time => { seek(time); setPlaying(true); updateUI(true); },
     stop: () => setPlaying(false), load: id => { void restoreDemo(id); }
   });
+  const nativePlayer = window.ReplayNative?.create(window, document,
+    () => ({ data: state.data, round: currentRound(), loading: state.loading }),
+    () => setPlaying(false));
   let dragDepth = 0;
   let lastTime = 0;
   state.selectedId = null;
@@ -72,6 +75,7 @@
     $('loading-percent').textContent = progress > 0 ? `${Math.round(clamp(progress, 0, 1) * 100)}%` : '请稍候';
     $('cancel-import').hidden = !loading;
     controls.forEach((id) => { $(id).disabled = loading || !state.data; });
+    nativePlayer?.update();
   }
   async function json(response) {
     const body = await response.json().catch(() => ({}));
@@ -400,6 +404,7 @@
     state.lastUI = now;
     const frame = state.data.frames[state.frameIndex];
     const round = currentRound();
+    nativePlayer?.update();
     $('time-current').textContent = fmt(state.t);
     $('timeline').value = String(state.t);
     $('timeline').style.background = `linear-gradient(to right, var(--accent) ${state.t / state.data.duration * 100}%, #35412f ${state.t / state.data.duration * 100}%)`;

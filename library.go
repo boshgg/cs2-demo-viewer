@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -72,6 +73,18 @@ func validLibraryRevision(id, revision string) bool {
 	}
 	n, err := strconv.ParseInt(strings.TrimPrefix(revision, id+"-"), 10, 64)
 	return err == nil && n > 0
+}
+
+// Some Windows clocks return the same wall time to successive updates. Never
+// assign the current cache filename to its replacement.
+func nextLibraryRevision(id, previous string) string {
+	stamp := time.Now().UnixNano()
+	if suffix, ok := strings.CutPrefix(previous, id+"-"); ok {
+		if prior, err := strconv.ParseInt(suffix, 10, 64); err == nil && prior >= stamp && prior < math.MaxInt64 {
+			stamp = prior + 1
+		}
+	}
+	return id + "-" + strconv.FormatInt(stamp, 10)
 }
 func jobCachePaths(root, id, revision string) (string, string) {
 	if revision == "" {
@@ -143,28 +156,47 @@ func (a *app) enqueue(j *job) bool {
 }
 
 func (a *app) cleanupDeletedSource(j *job) {
-	if !j.ownedSource || a.ctx.Err() != nil {
+	if a.ctx.Err() != nil {
 		return
 	}
 	a.mu.Lock()
-	removed := a.jobs[j.ID] != j
+	current := a.jobs[j.ID]
+	j.mu.Lock()
+	path, owned := j.source, j.ownedSource
+	j.mu.Unlock()
+	removed := current != j && owned
+	if removed && current != nil {
+		current.mu.Lock()
+		removed = !current.ownedSource || current.source != path
+		current.mu.Unlock()
+	}
 	a.mu.Unlock()
 	if removed {
-		_ = os.Remove(j.source)
+		_ = os.Remove(path)
 	}
 }
 
 func (a *app) cleanupCompletedUpload(j *job) {
-	if !j.ownedSource {
-		return
-	}
+	a.mu.Lock()
 	j.mu.Lock()
-	finished := j.Status == "ready" || j.Status == "error"
+	// Keep a successful desktop import while it is the only original for a
+	// native replay. Delete failures, hosted scratch, and catalog duplicates.
+	finished := j.ownedSource && (j.Status == "ready" || j.Status == "error")
+	if finished && j.Status == "ready" && a.persistent && a.hosted == nil {
+		finished = false
+		for _, src := range a.sourcesForJobLocked(j.ID) {
+			if src.ContentSHA256 == j.contentSHA256 && a.sourceAvailable(src) {
+				finished = true
+				break
+			}
+		}
+	}
 	path := j.source
 	if finished {
 		j.source = ""
 	}
 	j.mu.Unlock()
+	a.mu.Unlock()
 	if finished && path != "" {
 		_ = os.Remove(path)
 	}

@@ -93,6 +93,8 @@ func (s *hostedSite) serve(mux *http.ServeMux, w http.ResponseWriter, r *http.Re
 	case "GET /api/session-settings":
 		jsonResponse(w, 200, map[string]any{"settings": nil})
 		return
+	case "GET /api/demos/{id}/native-round/{round}", "GET /api/demos/{id}/native-file":
+		r = r.WithContext(context.WithValue(r.Context(), hostedOwnerKey{}, false))
 	case "GET /api/insights/config":
 		jsonResponse(w, 200, map[string]any{"configured": false})
 		return

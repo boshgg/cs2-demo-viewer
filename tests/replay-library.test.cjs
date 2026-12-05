@@ -19,6 +19,7 @@ function page(initial = [], options = {}) {
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.children = children; }
     setAttribute(key, value) { this[key] = value; }
+    removeAttribute(key) { delete this[key]; }
     addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); }
     dispatch(type, args = {}) { for (const listener of this.listeners[type] || []) listener({ target: this, preventDefault() {}, ...args }); }
     click() { if (!this.disabled) this.dispatch('click'); }
@@ -29,6 +30,7 @@ function page(initial = [], options = {}) {
   const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
   for (const match of html.matchAll(/<([a-z][a-z0-9]*)\b[^>]*\bid="([^"]+)"/g)) elements.set(match[2], new Element(match[1]));
   const get = id => { assert.ok(elements.has(id), `missing #${id}`); return elements.get(id); };
+  get('native-play-status').parentElement = new Element('div');
   const document = { getElementById: get, createElement: tag => new Element(tag), activeElement: get('open-replay-library'), querySelector: () => null, addEventListener() {} };
   const fetch = async (url, init = {}) => {
     requests.push([url, init.method || 'GET']);
@@ -48,6 +50,8 @@ function page(initial = [], options = {}) {
   if (options.application) {
     const noop = () => {};
     const window = { location, history: { replaceState: (_, __, url) => { location.href = String(url); } }, addEventListener: noop,
+      fetch, navigator: { platform: options.platform || 'Win32' }, ReplayHosted: !!options.hosted, ReplayServiceBase: options.hosted ? '/viewer/' : '/',
+      ReplayNative: { create: require('../web/native-replay.js') },
       ReplayRadar: { create: () => ({ resize: noop, draw: noop, reset: noop }) },
       ReplayLibrary: { ...library, loadReplay: (id, args) => library.loadReplay(id, { ...args, fetch }), create: args => { api = library.create({ ...args, ...injected }); return api; } } };
     vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/app.js'), 'utf8'), {
@@ -452,6 +456,32 @@ test('actual app selects the last library choice, starts playback and never dele
   assert.equal(new URL(p.location.href).searchParams.get('demo'), 'b');
   assert.ok(!p.requests.some(([, method]) => method === 'DELETE'));
   assert.ok(!p.requests.some(([url]) => url === '/api/demos/a'));
+});
+
+test('real replay entry binds native playback to restored rounds, timeline seeks and the selected match', async () => {
+  const first = '10'.repeat(12), next = '20'.repeat(12), gate = deferred();
+  const match = id => ({id, duration:90, frames:[{t:0},{t:25},{t:55},{t:90}], players:[],
+    rounds:[{number:0,start:0,end:10,warmup:true},{number:1,start:10,end:40},{number:2,start:40,end:90}]});
+  const p = page([demo(next,'ready')], {application:true, hosted:true, href:'https://boshgg.com/viewer/?demo='+first+'&round=2', request:url => {
+    if (url === '/api/demos/'+first) return response(match(first));
+    if (url === '/api/library/demos/'+next+'/parse') return response({id:next,status:'ready'});
+    if (url === '/api/demos/'+next) return gate.promise;
+    if (url.startsWith('/api/maps/')) return response({},404);
+  }});
+  const link = p.get('native-play-link'), button = p.get('native-play-round');
+  assert.equal(button.disabled,true); assert.equal(link.href,undefined);
+  await settle();
+  assert.equal(link.href,'cs2replay://online/'+first+'/2');
+  p.get('previous-round').click(); assert.equal(link.href,'cs2replay://online/'+first+'/1');
+  p.get('previous-round').click(); assert.equal(link.href,undefined); assert.ok(button.disabled);
+  const slider = p.get('timeline'); slider.value=65; slider.dispatch('input');
+  assert.equal(link.href,'cs2replay://online/'+first+'/2');
+  p.api.show(); await settle(); p.rows()[0].children[1].click();
+  assert.equal(link.href,undefined); assert.ok(button.disabled);
+  gate.resolve(response(match(next))); await settle();
+  assert.equal(link.href,undefined);
+  p.change('round-select','1');
+  assert.equal(link.href,'cs2replay://online/'+next+'/1');
 });
 
 test('actual app stop-wait button retains the catalog record and ignores its late result', async () => {

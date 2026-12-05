@@ -198,6 +198,9 @@ func (a *app) handler() http.Handler {
 	})
 	mux.HandleFunc("POST /api/demos", a.upload)
 	mux.HandleFunc("GET /api/demos/{id}/status", a.status)
+	mux.HandleFunc("POST /api/demos/{id}/native-play", a.nativeReplayPlay)
+	mux.HandleFunc("GET /api/demos/{id}/native-round/{round}", a.nativeReplayRound)
+	mux.HandleFunc("GET /api/demos/{id}/native-file", a.nativeReplayFile)
 	mux.HandleFunc("GET /api/demos/{id}/analysis", a.analysisResult)
 	mux.HandleFunc("GET /api/demos/{id}/statistics", a.statisticsResult)
 	mux.HandleFunc("POST /api/demos/{id}/tactics", a.tacticalSearch)
@@ -423,6 +426,12 @@ func (a *app) upload(w http.ResponseWriter, r *http.Request) {
 				existing.mu.Lock()
 				existing.Analysis = existing.Analysis || analysis
 				existing.catalog = true
+				// Re-attaching the same original to an older cache should also
+				// restore native playback, without retaining duplicate uploads.
+				if a.hosted == nil && existing.Status == "ready" && existing.reparseStage == nil && !a.hasReparseSourceLocked(existing) {
+					existing.source, existing.ownedSource = source, true
+					source = ""
+				}
 				existing.mu.Unlock()
 				a.mu.Unlock()
 				cancel()
@@ -435,7 +444,7 @@ func (a *app) upload(w http.ResponseWriter, r *http.Request) {
 			j.Analysis = existing.Analysis || analysis
 			existing.mu.Unlock()
 			existing.cancel()
-			j.Revision = fmt.Sprintf("%s-%d", j.ID, time.Now().UnixNano())
+			j.Revision = nextLibraryRevision(j.ID, existing.Revision)
 			j.result, j.analysisResult = jobCachePaths(a.root, j.ID, j.Revision)
 			a.jobs[j.ID] = j
 			a.pending = append(a.pending, j)
