@@ -12,6 +12,7 @@
   state.plantTimes = { pre: null, post: null };
   state.utilityPlantPhase = 'all';
   state.utilityRange = null;
+  state.roundUtilityScope = null;
   const plantPhaseNames = { all: '全部阶段', pre: '下包前', post: '下包后' };
   let initializing = true, migratedSessionId = '', libraryEnabled = false, libraryRefreshing = false, libraryScanning = false, syncPromise = null, libraryTimer, restoredView = null;
   let libraryInfoRequest = 0;
@@ -52,6 +53,7 @@
     settings.plantTimes = state.plantTimes;
     settings.utilityPlantPhase = state.utilityPlantPhase;
     settings.utilityRange = state.utilityRange;
+    if (state.roundUtilityScope) settings.utilityType = state.roundUtilityScope.previousType;
     settings.heatmapPlayback = { windowLength: playbackLength, speed: playbackSpeed };
     if (restoredView) { settings.map = restoredView.map; settings.floor = restoredView.floor; }
     try { localStorage.setItem(storageKey, JSON.stringify(settings)); } catch { /* Private browsing may not offer localStorage. */ }
@@ -247,6 +249,39 @@
     if (filter.utilityTime === 'custom') filter.utilityRange = state.utilityRange;
     return filter;
   }
+  function roundUtilityScopeAvailable(item, mode) {
+    if (!item.demoId || !Number.isSafeInteger(item.round) || item.round < 1) return false;
+    if (mode === 'player') return !!item.playerId;
+    return mode === 'team' && [2, 3].includes(Number(item.side));
+  }
+  function openRoundUtilityScope(item, mode) {
+    if (!roundUtilityScopeAvailable(item, mode)) return;
+    const demo = state.demos.get(item.demoId);
+    if (!demo || demo.map !== state.map) return;
+    const side = Number(item.side);
+    const teamName = availableTeams().find(team => team.id === item.teamId)?.name;
+    const subjectName = mode === 'player' ? item.owner || demo.players?.find(p => p.id === item.playerId)?.name || item.playerId
+      : [teamName, side === 3 ? 'CT' : 'T'].filter(Boolean).join(' · ');
+    const previousType = state.roundUtilityScope?.previousType ?? $('analysis-utility-type').value;
+    state.roundUtilityScope = { demoId: demo.id, round: item.round, mode, playerId: item.playerId, side, subjectName, previousType };
+    $('analysis-utility-type').value = 'all';
+    if (boxMode) toggleBoxMode();
+    state.zoom = 1; state.panX = state.panY = 0;
+    requestAnalysis();
+    const panel = $('round-utility-scope');
+    panel.focus?.({ preventScroll: true });
+    panel.scrollIntoView?.({ block: 'nearest' });
+  }
+  function resetRoundUtilityScope() {
+    if (!state.roundUtilityScope) return;
+    $('analysis-utility-type').value = state.roundUtilityScope.previousType;
+    state.roundUtilityScope = null;
+  }
+  function clearRoundUtilityScope() {
+    resetRoundUtilityScope();
+    requestAnalysis();
+    canvas.focus?.();
+  }
   function updateWorkerData() { pausePlayback('已暂停：比赛数据已更新。'); state.worker?.postMessage({ type: 'datasets', datasets: [...state.demos.values()] }); }
   function requestAnalysis(options = {}) {
     if (!options.autoplay) pausePlayback('已暂停：筛选已更新。');
@@ -257,6 +292,9 @@
       if ($('throw-replays').open) $('throw-replays').close();
       $('utility-box-status').textContent = '';
     }
+    const scopeDemoId = state.roundUtilityScope?.demoId;
+    if (scopeDemoId && (state.demos.get(scopeDemoId)?.map !== state.map || (state.selectedDemos && !state.selectedDemos.has(scopeDemoId)))) resetRoundUtilityScope();
+    renderRoundUtilityScope();
     if (!state.map) {
       movementPending = false; analysisPending = false; workerPending = null;
       ++state.request; state.result = null; state.selectedGroup = state.selectedThrow = null; clearHeat(); renderLegend();
@@ -267,6 +305,7 @@
       $('export-image').disabled = $('export-csv').disabled = true; renderMovementCoverage(); renderUtilityGroups(); draw(); save(); renderPlayback(); return;
     }
     const filter = currentFilter();
+    filter.roundUtilityScope = state.roundUtilityScope;
     const cluster = { landing: Number($('landing-distance').value) || 128, throwing: Number($('throw-distance').value) || 64, lowerMaxZ: state.mapInfo?.lowerMaxZ };
     filter.movementTime = options.autoplay ? options.range : state.movementTime;
     const id = ++state.request;
@@ -276,10 +315,10 @@
     if (!options.autoplay) renderRoundCounts(null, options.movementOnly);
     $('export-image').disabled = $('export-csv').disabled = true;
     if (!options.movementOnly) {
-      const wasShowingMarkers = !!state.selectedGroup;
+      const wasShowingMarkers = !!state.selectedGroup || utilityMarkers.length > 0;
       state.selectedGroup = state.selectedThrow = null;
       $('utility-groups').replaceChildren(); $('utility-detail').hidden = true; $('clear-utility').hidden = true;
-      if (wasShowingMarkers || boxMode) draw();
+      if (wasShowingMarkers || state.roundUtilityScope || boxMode) draw();
     }
     if (state.worker) { const job = { type: 'compute', id, filter, cluster }; if (workerBusy) workerPending = job; else sendWorkerRequest(job); }
     else {
@@ -309,6 +348,7 @@
     if (playbackPending?.id === id) { state.movementTime = playbackPending.range; playbackPending = null; renderMovementTime(); save(); }
     analysisPending = false;
     state.result = result; utilityDataReady = true; $('computing').hidden = true;
+    renderRoundUtilityScope();
     movementPending = false; renderMovementCoverage();
     const total = result.totals;
     const available = currentDemos();
@@ -322,7 +362,7 @@
     renderRoundCounts(result.roundCounts);
     $('selection-summary').textContent = `${available.length} 场已选比赛 · ${total.players} 名有记录玩家 · ${total.teams} 支队伍 · ${$('analysis-side').selectedOptions[0].textContent}${available.some(d => d.synthetic) ? ' · 含合成示例' : ''}`;
     $('analysis-empty').hidden = !!state.demos.size;
-    $('selection-empty').hidden = !state.demos.size || result.cells.length > 0 || result.utilities.length > 0;
+    $('selection-empty').hidden = !!state.roundUtilityScope || !state.demos.size || result.cells.length > 0 || result.utilities.length > 0;
     $('export-image').disabled = !available.length;
     $('export-csv').disabled = !result.utilities.length;
     renderUtilityGroups(); rebuildHeat();
@@ -1058,9 +1098,10 @@
       for (let i = 0; i <= 16; i++) { ctx.beginPath(); ctx.moveTo(d.x + d.size * i / 16, d.y); ctx.lineTo(d.x + d.size * i / 16, d.y + d.size); ctx.moveTo(d.x, d.y + d.size * i / 16); ctx.lineTo(d.x + d.size, d.y + d.size * i / 16); ctx.stroke(); }
     }
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = Number($('heat-opacity').value) / 100;
-    if (state.heatCanvas) ctx.drawImage(state.heatCanvas, d.x, d.y, d.size, d.size);
+    if (!state.roundUtilityScope && state.heatCanvas) ctx.drawImage(state.heatCanvas, d.x, d.y, d.size, d.size);
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-    if (hasThrows && (state.selectedGroup || boxMode)) drawUtility(d);
+    if (hasThrows && (state.selectedGroup || state.roundUtilityScope || boxMode)) drawUtility(d);
+    else if (state.roundUtilityScope) $('map-status').textContent = utilityDataReady ? '本回合在当前筛选下没有道具' : '正在读取本回合道具';
     else if (boxMode) $('map-status').textContent = utilityDataReady ? '当前筛选没有可框选的投掷' : '等待读取道具数据';
     else $('map-status').textContent = '滚轮缩放 · 拖拽平移 · 点击右侧落点定位';
     $('zoom-value').textContent = `${Math.round(state.zoom * 100)}%`;
@@ -1071,6 +1112,18 @@
     const items = group ? (state.selectedThrow || group).items : state.result.utilities;
     const points = boxMode ? $('utility-box-points').value : 'both';
     const toScreen = p => { const q = projection(p); return { x: d.x + q.x * d.size, y: d.y + q.y * d.size }; };
+    const paths = state.roundUtilityScope ? items : group ? [items.find(u => u.path?.length > 1)] : [];
+    ctx.strokeStyle = '#e7f0d5'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
+    for (const item of paths) {
+      if (!(item?.path?.length > 1)) continue;
+      ctx.beginPath();
+      item.path.forEach((point, index) => {
+        const p = toScreen(point);
+        if (index === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+      });
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
     for (const item of items) {
       if (points !== 'start') {
         const end = toScreen(item.end); ctx.beginPath(); ctx.arc(end.x, end.y, 3.5, 0, Math.PI * 2); ctx.fillStyle = '#ffca76'; ctx.fill();
@@ -1082,17 +1135,13 @@
       }
     }
     if (boxMode) {
-      $('map-status').textContent = `${group ? '当前定位' : '全部筛选结果'} · 青色出手 · 金色落点 · 拖动框选`;
-      if (!group) return;
+      $('map-status').textContent = `${group ? '当前定位' : state.roundUtilityScope ? '本回合道具' : '全部筛选结果'} · 青色出手 · 金色落点 · 拖动框选`;
     } else $('map-status').textContent = '青色出手 · 金色落点 · 点击圆点回放，密集处可选择录像';
-    const representative = items.find(u => u.path?.length > 1) || items[0];
-    if (representative?.path?.length > 1) {
-      ctx.beginPath(); representative.path.forEach((point, index) => { const p = toScreen(point); if (!index) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); }); ctx.strokeStyle = '#e7f0d5'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([]);
-    }
+    if (!group) return;
     const label = toScreen(group.end); ctx.font = '10px "Segoe UI",sans-serif'; ctx.fillStyle = '#ffdc9b'; ctx.fillText(`${utilityNames[group.type] || group.type} · ${items.length} 次`, label.x + 10, label.y - 9);
   }
   function throwsAt(event) {
-    if (!state.selectedGroup || !utilityMarkers.length) return [];
+    if ((!state.selectedGroup && !state.roundUtilityScope) || !utilityMarkers.length) return [];
     const rect = canvas.getBoundingClientRect();
     const x = event.clientX - rect.left, y = event.clientY - rect.top;
     const radius = event.pointerType === 'touch' ? 20 : 12;
@@ -1113,6 +1162,31 @@
     link.href = (window.ReplayHostedBase || '/') + '?' + query.toString();
     link.target = '_blank'; link.rel = 'noopener';
     return link;
+  }
+  function roundThrowActions(item) {
+    const actions = node('div', null, 'round-throw-actions');
+    const context = `${item.demoName || item.demoId}，第 ${item.round} 回合`;
+    const replay = throwReplayLink(item);
+    replay.textContent = '查看回合 Demo';
+    replay.className = 'button quiet';
+    replay.setAttribute('aria-label', `查看回合 Demo，${context}（在新标签页打开）`);
+    actions.append(replay);
+    for (const scope of ['player', 'team']) {
+      const personal = scope === 'player';
+      const label = personal ? '查看个人道具' : '查看整队道具';
+      const button = node('button', label, 'button quiet');
+      button.type = 'button';
+      button.dataset.utilityScope = scope;
+      button.setAttribute('aria-label', `${label}，${context}，投掷者 ${item.owner || item.playerId || '未知'}`);
+      button.disabled = !roundUtilityScopeAvailable(item, scope);
+      if (button.disabled) {
+        button.title = personal ? '缺少回合或投掷者信息' : '缺少回合或队伍信息';
+      } else {
+        button.addEventListener('click', () => openRoundUtilityScope(item, scope));
+      }
+      actions.append(button);
+    }
+    return actions;
   }
   function groupThrowReplays(items) {
     const teams = new Map(), teamInfo = new Map(availableTeams().map(team => [team.id, team]));
@@ -1186,12 +1260,12 @@
     function appendPage() {
       const end = Math.min(shown + 50, player.items.length);
       for (; shown < end; shown++) {
-        const item = player.items[shown], link = throwReplayLink(item);
+        const item = player.items[shown], li = node('li', null, 'throw-replay-row');
         const paths = library.sourcePaths(catalog.get(item.demoId));
-        link.replaceChildren(node('strong', item.demoName || item.demoId),
+        li.append(node('strong', item.demoName || item.demoId),
           node('span', `第 ${item.round} 回合 · ${item.owner || name} · ${utilityNames[item.type] || item.type} · ${utilityThrowDescription(item)}`),
-          node('small', paths[0] || `比赛 ID ${item.demoId}`));
-        const li = node('li'); li.append(link); list.append(li);
+          node('small', paths[0] || `比赛 ID ${item.demoId}`), roundThrowActions(item));
+        list.append(li);
       }
       more.hidden = shown === player.items.length;
       if (!more.hidden) more.textContent = `显示更多投掷（剩余 ${number(player.items.length - shown)} 次）`;
@@ -1231,6 +1305,17 @@
   $('throw-replays').addEventListener('close', () => {
     if (!$('throw-replays').open) $('throw-replay-list').replaceChildren();
   });
+  function renderRoundUtilityScope() {
+    const scope = state.roundUtilityScope;
+    $('round-utility-scope').hidden = !scope;
+    if (!scope) return;
+    const who = scope.mode === 'player' ? '个人道具' : '整队道具';
+    const demoName = state.demos.get(scope.demoId)?.name || scope.demoId;
+    $('round-utility-scope-label').textContent = `${who} · ${scope.subjectName} · 第 ${scope.round} 回合 · ${demoName}`;
+    const count = utilityDataReady ? `当前筛选 ${number(state.result.utilities.length)} 次投掷` : '正在读取投掷记录…';
+    $('round-utility-scope-count').textContent = `${count} · ${selectedUtilityTimeLabel()} · ${core.utilityPlantPhaseLabel(state.utilityPlantPhase)}`;
+  }
+  $('clear-round-utility-scope').addEventListener('click', clearRoundUtilityScope);
   function renderUtilityPhase() {
     const counts = state.result?.utilityPlantPhaseCounts || {};
     for (const phase of Object.keys(plantPhaseNames)) {
@@ -1341,7 +1426,7 @@
       for (const item of subgroup.items) {
         const li = document.createElement('li'); li.append(node('span', `${item.owner || item.playerId || '未知投掷者'} · ${item.demoName} · R${item.round} `));
         li.append(node('small', utilityThrowDescription(item), 'throw-time'));
-        li.append(throwReplayLink(item));
+        li.append(roundThrowActions(item));
         list.append(li);
       }
       details.append(list); block.append(details); detail.append(block);
@@ -1473,7 +1558,7 @@
   $('players-invert').addEventListener('click', () => { state.selectedPlayers = new Set(availablePlayers().map(p => p.id).filter(id => state.selectedPlayers && !state.selectedPlayers.has(id))); renderPlayers(); requestAnalysis(); });
   $('player-search').addEventListener('input', () => { renderPlayers(); save(); });
   $('apply-aliases').addEventListener('click', () => { $('team-aliases').querySelectorAll('input').forEach(input => { const value = input.value.trim(); if (value) state.aliases[input.dataset.teamId] = value; else delete state.aliases[input.dataset.teamId]; }); state.selectedTeams = null; renderFilters(); requestAnalysis(); });
-  $('clear-selection').addEventListener('click', () => { state.selectedDemos = state.selectedTeams = state.selectedPlayers = null; state.movementTime = null; state.plantPhase = 'all'; state.plantTimes = { pre: null, post: null }; state.utilityPlantPhase = 'all'; state.utilityRange = null; renderPlantWindow(); renderMovementTime(); $('analysis-side').value = 'all'; $('analysis-floor').value = 'all'; $('analysis-utility-type').value = 'all'; $('analysis-utility-time').value = 'all'; renderUtilityRange(); $('player-search').value = ''; renderJobs(); renderFilters(); void loadMapImage(); requestAnalysis(); });
+  $('clear-selection').addEventListener('click', () => { state.roundUtilityScope = null; state.selectedDemos = state.selectedTeams = state.selectedPlayers = null; state.movementTime = null; state.plantPhase = 'all'; state.plantTimes = { pre: null, post: null }; state.utilityPlantPhase = 'all'; state.utilityRange = null; renderPlantWindow(); renderMovementTime(); $('analysis-side').value = 'all'; $('analysis-floor').value = 'all'; $('analysis-utility-type').value = 'all'; $('analysis-utility-time').value = 'all'; renderUtilityRange(); $('player-search').value = ''; renderJobs(); renderFilters(); void loadMapImage(); requestAnalysis(); });
   $('clear-utility').addEventListener('click', () => { state.selectedGroup = state.selectedThrow = null; renderUtilityGroups(); draw(); });
   for (const name of metrics) $(`layer-${name}`).addEventListener('change', () => { rebuildHeat(); save(); });
   let radiusTimer;
@@ -1540,11 +1625,12 @@
       const item = nearby[0];
       tip.replaceChildren(node('strong', nearby.length === 1 ? `第 ${item.round} 回合 · ${item.owner || '未知选手'}` : `附近 ${nearby.length} 次投掷`),
         node('span', nearby.length === 1 ? item.demoName : '点击选择比赛和回合'));
+      if (state.roundUtilityScope) tip.append(node('small', `${item.owner || '未知选手'} · ${utilityNames[item.type] || item.type} · ${utilityThrowDescription(item)}`));
       tip.hidden = false;
       positionTooltip(tip, mx, my, d);
       return;
     }
-    if (!state.heatCanvas || u < 0 || u > 1 || v < 0 || v > 1) return;
+    if (state.roundUtilityScope || !state.heatCanvas || u < 0 || u > 1 || v < 0 || v > 1) return;
     const index = Math.round(v * (heatResolution - 1)) * heatResolution + Math.round(u * (heatResolution - 1));
     const values = [...state.layers].filter(([, layer]) => layer[index] > 0);
     if (!values.length) return;
@@ -1602,6 +1688,24 @@
   new ResizeObserver(draw).observe($('heatmap-stage'));
   $('export-image').addEventListener('click', () => {
     const output = document.createElement('canvas'), ratio = canvas.width / canvas.getBoundingClientRect().width, width = canvas.width / ratio, height = canvas.height / ratio;
+    if (state.roundUtilityScope) {
+      output.width = canvas.width;
+      output.height = Math.round((height + 76) * ratio);
+      const c = output.getContext('2d');
+      c.scale(ratio, ratio);
+      c.fillStyle = '#141b23';
+      c.fillRect(0, 0, width, height + 76);
+      c.fillStyle = '#e5eef4';
+      c.font = '16px sans-serif';
+      c.fillText($('round-utility-scope-label').textContent, 18, 30, width - 36);
+      c.fillStyle = '#b1c7c4';
+      c.font = '12px sans-serif';
+      c.fillText($('round-utility-scope-count').textContent, 18, 55, width - 36);
+      c.drawImage(canvas, 0, 76, width, height);
+      const filename = `${state.map}-R${state.roundUtilityScope.round}-utilities.png`;
+      output.toBlob(blob => { if (blob) download(blob, filename); });
+      return;
+    }
     const coverageLines = heatmapCoverageLines();
     const counts = state.result.roundCounts;
     coverageLines.unshift($('round-summary').textContent, '有记录的回合 · ' + metrics.map(key => `${metricNames[key]} ${roundCountLabel(counts[key])}`).join(' / '));

@@ -102,8 +102,9 @@ html[data-filter-resizing] body{user-select:none}html[data-filter-resizing=width
 .throw-replays ul { padding: 0 0 0 12px; margin: 0; list-style: none; }
 .throw-replays .throw-more { margin: 6px 12px 10px; }
 .throw-replays li + li { border-top: 1px solid #303e47; }
-.throw-replays a { display: grid; gap: 5px; padding: 11px 8px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
-.throw-replays a:hover, .throw-replays a:focus-visible { background: #25343c; }
+.throw-replay-row { display: grid; gap: 5px; padding: 11px 8px; overflow-wrap: anywhere; }
+.round-throw-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.round-throw-actions .button { min-height: 30px; padding: 5px 9px; text-decoration: none; }
 .throw-replays span { color: #82e3d6; font-size: 13px; }
 .throw-replays small { color: #a3b5bf; }
 .heatmap-plant-filter{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;margin:8px 0 12px;font-size:12px;color:#c2d3dd}
@@ -116,6 +117,11 @@ html[data-filter-resizing] body{user-select:none}html[data-filter-resizing=width
 .heatmap-plant-filter input{width:6ch;box-sizing:content-box}
 #plant-window-error{color:#f4b88b}
 .utility-phase-filter { margin-bottom: 14px; }
+.round-utility-scope { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 14px; background: #203332; border-inline-start: 3px solid var(--cyan); border-radius: 4px; }
+.round-utility-scope:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.round-utility-scope strong { font-size: 13px; overflow-wrap: anywhere; }
+.round-utility-scope p { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: #b1c7c4; }
+.round-utility-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .utility-phase-buttons { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 5px; }
 .utility-phase-buttons button { flex-direction: column; align-items: flex-start; gap: 3px; }
 .utility-phase-buttons button[aria-pressed="true"] { background: #26433f; border-color: #6bcfc6; color: #c0f6ef; }

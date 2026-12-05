@@ -65,8 +65,9 @@ async function page(datasets = [dataset('one')], pageOptions = {}) {
   class Canvas extends Element {
     constructor() {
       super('canvas'); this.width = 300; this.height = 150; this.imageData = null;
-      const context = { draws: [], texts: [], gradients: [],
-        clearRect: () => { context.draws = []; },
+      const context = { draws: [], texts: [], gradients: [], arcs: [],
+        clearRect: () => { context.draws = []; context.arcs = []; },
+        arc: (x, y) => context.arcs.push([x, y]),
         drawImage: (...args) => context.draws.push(args),
         putImageData: data => { this.imageData = data; },
         fillText: (...args) => context.texts.push(args),
@@ -1535,7 +1536,8 @@ test('map utility points open one throw or list nearby throws across demos after
   assert.equal(ui.get('throw-replays').open, true);
   const links = ui.get('throw-replay-list').querySelectorAll('a');
   assert.deepEqual(links.map(a => new URL(a.href, 'http://localhost').searchParams.get('demo')).sort(), ['first','second']);
-  assert.ok(links.every(a => a.target === '_blank' && textWithin(a).includes('第 2 回合')));
+  assert.ok(links.every(a => a.target === '_blank'));
+  assert.ok(ui.get('throw-replay-list').querySelectorAll('li').every(row => textWithin(row).includes('第 2 回合')));
   ui.get('throw-replays').close();
   await ui.main.dispatch('pointerdown', landing);
   await ui.main.dispatch('pointermove', {...landing, clientX:landing.clientX+10});
@@ -1581,7 +1583,7 @@ test('replay summary ranks teams and players by throws, respects identity across
   assert.equal(list.querySelectorAll('a').length, 0);
   alpha.open = true; await alpha.dispatch('toggle');
   assert.equal(alpha.querySelectorAll('a').length, 50);
-  const more = alpha.querySelectorAll('button')[0];
+  const more = alpha.querySelectorAll('button').find(button => button.className.includes('throw-more'));
   assert.match(more.textContent, /剩余 6 次/);
   await more.click(); assert.equal(more.hidden, true);
   for (const player of [alpha, different, other.children[1], unknown.children[1]]) {
@@ -1590,6 +1592,64 @@ test('replay summary ranks teams and players by throws, respects identity across
   const links = list.querySelectorAll('a');
   assert.equal(links.length, 59); assert.equal(new Set(links.map(link => link.href)).size, 59);
   assert.ok(links.some(link => link.href === '/?demo=first&round=55&t=400&utility=u-54'));
+});
+for (const mode of ['player', 'team']) test(`the ${mode} round action maps the matching throws and keeps time and plant filters usable`, async () => {
+  const match = utilityDemo('match'), other = utilityDemo('other');
+  match.utilityPlantPhaseVersion = other.utilityPlantPhaseVersion = 1;
+  const base = match.utilities[0], playerId = base.playerId;
+  const item = (id, x, type, elapsed, phase, extra = {}) => ({
+    ...base, id, type, time: 400 + elapsed, roundElapsed: elapsed, plantPhase: phase,
+    end: { x, y: 650, z: 0 }, ...extra,
+  });
+  match.utilities = [
+    item('anchor', 300, 'smoke', 8, 'pre'),
+    item('late', 500, 'flash', 77, 'post'),
+    item('teammate', 600, 'he', 12, 'pre', { playerId: 'p2' }),
+    item('opponent', 700, 'he', 12, 'pre', { playerId: 'p3', teamId: 'team-b', side: 2 }),
+    item('another-round', 300, 'smoke', 8, 'pre', { round: 3 }),
+    item('another-round-flash', 800, 'flash', 77, 'post', { round: 3 }),
+  ];
+  other.utilities = [item('anchor', 900, 'smoke', 8, 'pre')];
+  const ui = await page([match, other], { worker: true, saved: {
+    selectedPlayers: [playerId], utilityType: 'smoke', utilityTime: '5-20', utilityPlantPhase: 'pre',
+    aliases: { 'team-a': 'Same', 'team-b': 'Same' },
+  } });
+  await ui.get('utility-groups').children[0].click();
+  const landing = { clientX: 111 + 300 * 578 / 1024, clientY: 11 + (1024 - 650) * 578 / 1024, pointerId: 1, button: 0 };
+  await ui.main.dispatch('pointerdown', landing); await ui.main.dispatch('pointerup', landing);
+  assert.equal(ui.get('throw-replays').open, true);
+  const row = ui.get('throw-replay-list').querySelectorAll('li').find(li => li.querySelectorAll('a')[0].href.includes('utility=anchor'));
+  assert.ok(row, 'the throw from the selected match and round has its own actions');
+  const [link] = row.querySelectorAll('a'), buttons = row.querySelectorAll('button');
+  assert.equal(row.querySelectorAll('a').length, 1);
+  assert.deepEqual(Object.fromEntries(new URL(link.href, 'http://localhost').searchParams), { demo: 'match', round: '2', t: '408', utility: 'anchor' });
+  assert.deepEqual([link, ...buttons].map(action => action.textContent), ['查看回合 Demo', '查看个人道具', '查看整队道具']);
+  assert.deepEqual(buttons.map(button => button.dataset.utilityScope).sort(), ['player', 'team']);
+  await buttons.find(button => button.dataset.utilityScope === mode).click(); await settle();
+  assert.equal(ui.get('throw-replays').open, false);
+  assert.equal(ui.get('round-utility-scope').hidden, false);
+  assert.equal(ui.get('analysis-utility-type').value, 'all');
+  // Read the landing markers on the last rendered radar frame. Starts have a different Y.
+  const radarLandings = () => [...new Set(ui.main.context.arcs.filter(([, y]) => Math.abs(y - landing.clientY) < .01)
+    .map(([x]) => Math.round((x - 111) * 1024 / 578)))].sort((a, b) => a - b);
+  const early = mode === 'player' ? [300] : [300, 600];
+  assert.deepEqual(radarLandings(), early, 'markers appear immediately, including a teammate despite the original player filter');
+  await clickAndSettle(ui, 'utility-phase-post');
+  assert.deepEqual(radarLandings(), [], 'no post-plant throws in the selected clock interval');
+  await ui.change('analysis-utility-time', 'all');
+  assert.deepEqual(radarLandings(), [500], 'the late flash is visible only in the selected match and round');
+  await clickAndSettle(ui, 'utility-phase-all');
+  assert.deepEqual(radarLandings(), [...early, 500].sort((a, b) => a - b));
+  assert.equal(Number(ui.get('metric-utilities').textContent), early.length + 1);
+  await ui.change('analysis-utility-time', 'custom');
+  ui.get('utility-range-start').value = '7'; ui.get('utility-range-end').value = '10';
+  await ui.get('utility-time-custom').dispatch('submit'); await settle();
+  assert.deepEqual(radarLandings(), [300]);
+  await clickAndSettle(ui, 'clear-round-utility-scope');
+  assert.equal(ui.get('round-utility-scope').hidden, true);
+  assert.equal(ui.get('analysis-utility-type').value, 'smoke');
+  assert.deepEqual(ui.saved().selectedPlayers, [playerId]);
+  assert.equal(ui.get('metric-utilities').textContent, '3', 'both rounds and the other demo are available again');
 });
 test('map box selection uses filtered throws across groups, both endpoint directions, zoom and pan', async () => {
   const demo = utilityDemo('box');

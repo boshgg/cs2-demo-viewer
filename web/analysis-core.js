@@ -140,6 +140,7 @@
     const plantWindow = plantTime && (plantPhase === 'pre' ? { start: -plantTime.end, end: -plantTime.start } : plantTime);
     const missingPlantTimeDemos = [];
     const utilityPlantPhase = ['pre', 'post'].includes(filter.utilityPlantPhase) ? filter.utilityPlantPhase : 'all';
+    const roundScope = filter.roundUtilityScope;
     const utilityPlantPhaseCounts = { all: 0, pre: 0, post: 0, unknown: 0 };
     const missingPlantPhaseDemos = [];
     let unknownPlantRounds = 0;
@@ -304,10 +305,17 @@
         if (plantTime || eventsAvailable) coverage.timedDemos++;
         else { coverage.missingDemos++; coverage.missingDemoIds.push(d.id); }
       }
-      for (const u of d.utilities || []) {
+      const demoUtilities = !roundScope || d.id === roundScope.demoId ? d.utilities : null;
+      for (const u of demoUtilities || []) {
         const teamId = teamKey(d.id, u.teamId, filter.teamAliases), playerId = String(u.playerId || '');
         const key = `${d.id}|${u.id}`;
-        if (seenUtilities.has(key) || !u.detonated || !position(u.end) || !includeFloor(u.end.z) || !chosen(players, playerId) || !chosen(teams, teamId) || !chosen(sides, Number(u.side))) continue;
+        if (seenUtilities.has(key) || !u.detonated || !position(u.end) || !includeFloor(u.end.z) || !chosen(sides, Number(u.side))) continue;
+        if (roundScope) {
+          if (u.round !== roundScope.round) continue;
+          // Within this exact round, side identifies the team even when both
+          // opponents have the same display name or a manually merged alias.
+          if (roundScope.mode === 'team' ? Number(u.side) !== roundScope.side : !playerId || playerId !== roundScope.playerId) continue;
+        } else if (!chosen(players, playerId) || !chosen(teams, teamId)) continue;
         if (filter.utilityType && filter.utilityType !== 'all' && u.type !== filter.utilityType) continue;
         seenUtilities.add(key);
         const timeBucket = utilityTimeBucket(u);
