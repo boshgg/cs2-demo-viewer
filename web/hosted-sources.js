@@ -7,11 +7,13 @@
     const nativeFetch = root.fetch.bind(root);
     const base = (root.ReplayServiceBase || '/').replace(/\/$/, '');
     const network = (url, opts) => nativeFetch(typeof url === 'string' && url.startsWith('/api/') ? base + url : url, opts);
-    const sources = factory(network, root.ReplayOfflineStore, storage);
+    const setReparseAccess = allowed => root.document.documentElement.classList.toggle('viewer-readonly-library', !allowed);
+    setReparseAccess(false);
+    const sources = factory(network, root.ReplayOfflineStore, storage, setReparseAccess);
     root.ReplaySources = sources;
     root.fetch = sources.fetch;
   }
-})(typeof window === 'object' ? window : globalThis, function (network, offline, storage) {
+})(typeof window === 'object' ? window : globalThis, function (network, offline, storage, setReparseAccess) {
   'use strict';
   const directory = '服务器在线录像 · 此浏览器离线录像';
   const selectionKey = 'cs2-online-analysis-demos-v1';
@@ -33,9 +35,6 @@
     volatileSelection = ids;
     try { storage?.setItem(selectionKey, JSON.stringify([...ids])); } catch { /* Keep this tab usable. */ }
   }
-  function notifyAccess(requiresLogin) {
-    if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('viewer-source-access', {detail: {requiresLogin}}));
-  }
   let pendingRemote, previousRemote = [], sourceMessage = '';
   async function onlineCatalog() {
     if (!pendingRemote) pendingRemote = (async () => {
@@ -46,9 +45,10 @@
         if (!Array.isArray(data.demos)) throw new Error('录像目录格式无效');
         previousRemote = data.demos;
         sourceMessage = '';
-        notifyAccess(!!data.requiresLogin);
+        setReparseAccess?.(data.canReparse === true);
         return { demos: previousRemote, scanning: !!data.scanning };
       } catch (err) {
+        setReparseAccess?.(false);
         sourceMessage = '服务器录像库暂不可用，可继续使用本地离线录像。' + err.message;
         return { demos: previousRemote, scanning: false };
       } finally { pendingRemote = null; }

@@ -80,10 +80,6 @@
     }
     input.addEventListener('change', importSelected);
     folder.addEventListener('change', importSelected);
-    const login = document.createElement('a');
-    login.textContent = '登录个人网站，查看服务器录像'; login.href = '/admin.html';
-    login.hidden = true; login.target = '_blank'; login.rel = 'noopener';
-    document.addEventListener('viewer-source-access', event => { login.hidden = !event.detail.requiresLogin; });
-    control.replaceChildren(pick, chooseFolder, input, folder, login, status);
+    control.replaceChildren(pick, chooseFolder, input, folder, status);
   }
 })();

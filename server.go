@@ -499,8 +499,24 @@ func (a *app) upload(w http.ResponseWriter, r *http.Request) {
 func (a *app) getJob(r *http.Request) *job {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.jobs[r.PathValue("id")]
+	return a.viewerJobLocked(r.Context(), r.PathValue("id"))
 }
+
+// Caller holds j.mu. Parser and filesystem errors may include private paths.
+func (j *job) viewerFieldsLocked(ctx context.Context) map[string]any {
+	failure := j.Error
+	reparse := copyReparseState(j.Reparse)
+	if hostedGuest(ctx) {
+		if failure != "" {
+			failure = "服务器未能解析此录像"
+		}
+		if reparse != nil && reparse.Error != "" {
+			reparse.Error = "服务器未能重新解析此录像"
+		}
+	}
+	return map[string]any{"id": j.ID, "revision": j.Revision, "name": j.Name, "map": j.Map, "analysis": j.Analysis, "status": j.Status, "progress": j.Progress, "message": j.Message, "error": failure, "reparse": reparse}
+}
+
 func (a *app) status(w http.ResponseWriter, r *http.Request) {
 	j := a.getJob(r)
 	if j == nil {
@@ -509,6 +525,10 @@ func (a *app) status(w http.ResponseWriter, r *http.Request) {
 	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if hostedGuest(r.Context()) {
+		jsonResponse(w, 200, j.viewerFieldsLocked(r.Context()))
+		return
+	}
 	jsonResponse(w, 200, j)
 }
 func (a *app) result(w http.ResponseWriter, r *http.Request) {
@@ -622,7 +642,7 @@ func (a *app) analyses(w http.ResponseWriter, r *http.Request) {
 		j.mu.Lock()
 		included := j.Analysis && j.Status != "discovered"
 		j.mu.Unlock()
-		if included {
+		if included && a.viewerJobLocked(r.Context(), j.ID) != nil {
 			jobs = append(jobs, j)
 		}
 	}
@@ -630,7 +650,7 @@ func (a *app) analyses(w http.ResponseWriter, r *http.Request) {
 	items := make([]map[string]any, 0, len(jobs))
 	for _, j := range jobs {
 		j.mu.Lock()
-		items = append(items, map[string]any{"id": j.ID, "revision": j.Revision, "name": j.Name, "map": j.Map, "analysis": true, "status": j.Status, "progress": j.Progress, "message": j.Message, "error": j.Error, "reparse": copyReparseState(j.Reparse)})
+		items = append(items, j.viewerFieldsLocked(r.Context()))
 		j.mu.Unlock()
 	}
 	a.mu.Unlock()

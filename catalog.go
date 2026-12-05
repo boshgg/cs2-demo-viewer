@@ -125,6 +125,21 @@ func sourceAvailableIn(directory string, source librarySource) bool {
 	return err == nil && info.Size() == source.SourceSize && info.ModTime().UnixNano() == source.SourceModTime
 }
 
+// Caller holds a.mu. A visitor can open a match while its original is
+// published in the server library. An uploaded or detached cache alone is private.
+func (a *app) viewerJobLocked(ctx context.Context, id string) *job {
+	j := a.jobs[id]
+	if j == nil || !hostedGuest(ctx) {
+		return j
+	}
+	for _, source := range a.sources {
+		if source.JobID == id && a.sourceAvailable(source) {
+			return j
+		}
+	}
+	return nil
+}
+
 // Caller holds the job mutex. Cached results remain usable if originals move.
 func (a *app) jobAvailable(j *job, sources []librarySource) bool {
 	if j.Status == "ready" && cacheExists(j.result) && cacheExists(j.analysisResult) {
@@ -157,20 +172,35 @@ func (a *app) libraryDemos(w http.ResponseWriter, r *http.Request) {
 		sources := a.sourcesForJobLocked(j.ID)
 		origins := make([]map[string]any, 0, len(sources))
 		for _, source := range sources {
+			available := a.sourceAvailable(source)
+			if hostedGuest(r.Context()) && !available {
+				continue
+			}
 			rel, _ := filepath.Rel(a.demoDir, source.Source)
 			kind := "dem"
 			if source.Member != "" {
 				kind = "zip"
 			}
-			origins = append(origins, map[string]any{"path": filepath.ToSlash(rel), "member": source.Member, "kind": kind, "available": a.sourceAvailable(source)})
+			origins = append(origins, map[string]any{"path": filepath.ToSlash(rel), "member": source.Member, "kind": kind, "available": available})
+		}
+		if hostedGuest(r.Context()) && len(origins) == 0 {
+			continue
 		}
 		j.mu.Lock()
-		items = append(items, map[string]any{"id": j.ID, "name": j.Name, "map": j.Map, "status": j.Status, "revision": j.Revision, "contentSHA256": j.contentSHA256, "progress": j.Progress, "message": j.Message, "error": j.Error, "analysis": j.Analysis, "sourceCount": len(origins), "sources": origins, "available": a.jobAvailable(j, sources), "reparse": copyReparseState(j.Reparse)})
+		item := j.viewerFieldsLocked(r.Context())
+		item["contentSHA256"] = j.contentSHA256
+		item["sources"], item["sourceCount"] = origins, len(origins)
+		item["available"] = hostedGuest(r.Context()) || a.jobAvailable(j, sources)
+		items = append(items, item)
 		j.mu.Unlock()
 	}
 	scanning := a.scanning
 	a.mu.Unlock()
-	jsonResponse(w, 200, map[string]any{"demos": items, "scanning": scanning})
+	response := map[string]any{"demos": items, "scanning": scanning}
+	if owner, hosted := r.Context().Value(hostedOwnerKey{}).(bool); hosted {
+		response["canReparse"] = owner
+	}
+	jsonResponse(w, 200, response)
 }
 
 func (a *app) parseLibraryDemo(w http.ResponseWriter, r *http.Request) {
@@ -195,13 +225,17 @@ func (a *app) parseLibraryDemo(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 400, "未知解析模式")
 		return
 	}
+	if hostedGuest(r.Context()) {
+		// Hosted browsers keep their own analysis selections in local storage.
+		mode = "playback"
+	}
 	a.mu.Lock()
 	if a.ctx.Err() != nil {
 		a.mu.Unlock()
 		apiError(w, 503, "服务正在关闭")
 		return
 	}
-	j := a.jobs[r.PathValue("id")]
+	j := a.viewerJobLocked(r.Context(), r.PathValue("id"))
 	if j == nil {
 		a.mu.Unlock()
 		apiError(w, 404, "录像不存在，请刷新资料库")
@@ -210,6 +244,7 @@ func (a *app) parseLibraryDemo(w http.ResponseWriter, r *http.Request) {
 	j.mu.Lock()
 	cached := j.Status == "ready" && cacheExists(j.result) && cacheExists(j.analysisResult)
 	if cached || j.Status == "queued" || j.Status == "parsing" {
+		changed := !j.catalog || (mode == "analysis" && !j.Analysis)
 		if mode == "analysis" {
 			j.Analysis = true
 		}
@@ -217,7 +252,9 @@ func (a *app) parseLibraryDemo(w http.ResponseWriter, r *http.Request) {
 		response := map[string]any{"id": j.ID, "status": j.Status, "revision": j.Revision, "analysis": j.Analysis, "cached": cached}
 		j.mu.Unlock()
 		a.mu.Unlock()
-		a.saveLibrary()
+		if changed {
+			a.saveLibrary()
+		}
 		status := http.StatusAccepted
 		if cached {
 			status = http.StatusOK

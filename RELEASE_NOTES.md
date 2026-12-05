@@ -1,3 +1,8 @@
+## v4.15.0 · 公开在线录像库
+
+- 访客打开录像库即可选看服务器上的比赛、跳转到指定回合并查看地图分析和比赛统计。首次打开时按需解析，后续访客共享已生成的回放。
+- Visitors can browse the online library, open a match or a specific round, and explore map analysis and match statistics without signing in. Replays are prepared on demand and cached for subsequent viewers.
+
 ## v4.14.1 · 人物移动特效
 
 - 比赛回放和战术片段把移动状态画在人物圆点上。静步显示蓝色慢波纹，跑步显示更大的黄色快波纹，蹲下显示最慢的白色波纹，腾空时圆点两侧出现小翅膀。站立不动时只保留原有标记。

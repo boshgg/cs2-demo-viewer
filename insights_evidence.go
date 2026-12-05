@@ -193,7 +193,7 @@ func (a *app) withDecodedMatch(ctx context.Context, id string, visit func(*DemoD
 	var snapshot statisticsSnapshot
 	if id != "sample" {
 		a.mu.Lock()
-		j := a.jobs[id]
+		j := a.viewerJobLocked(ctx, id)
 		a.mu.Unlock()
 		if j == nil {
 			return snapshot, &insightsError{404, "所选录像不存在：" + id}

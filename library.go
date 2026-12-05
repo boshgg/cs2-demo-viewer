@@ -385,6 +385,16 @@ func (a *app) libraryInfo(w http.ResponseWriter, r *http.Request) {
 	scanning := a.scanning
 	result := a.scanResult
 	result.Errors = append([]string{}, result.Errors...)
+	if hostedGuest(r.Context()) {
+		count = 0
+		for id := range a.jobs {
+			if a.viewerJobLocked(r.Context(), id) != nil {
+				count++
+			}
+		}
+		directory = "服务器录像库"
+		result = libraryScan{Directory: directory, Scanning: scanning, Errors: []string{}}
+	}
 	a.mu.Unlock()
 	jsonResponse(w, 200, map[string]any{"directory": directory, "enabled": a.persistent, "scanning": scanning, "count": count, "result": result, "message": "递归发现 .dem 和 ZIP 中的录像，校验去重后等待选择，不会自动解析"})
 }

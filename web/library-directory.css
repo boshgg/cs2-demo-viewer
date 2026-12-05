@@ -41,3 +41,7 @@
 .directory-form-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .directory-picker-status { flex: 0 0 100%; margin: 0; overflow-wrap: anywhere; }
 .directory-picker-status:empty { display: none; }
+.viewer-readonly-library .analysis-reparse-controls,
+.viewer-readonly-library #analysis-reparse-status,
+.viewer-readonly-library #stats-reparse-current,
+.viewer-readonly-library #stats-reparse-status { display: none; }

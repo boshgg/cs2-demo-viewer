@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +21,14 @@ type hostedSite struct {
 }
 
 var hostedPath = regexp.MustCompile("^/([a-zA-Z0-9_-]+/)*$")
+
+// Hosted requests carry the verified site role. Desktop requests have no role
+// value and continue to see their entire local library.
+type hostedOwnerKey struct{}
+
+func hostedGuest(ctx context.Context) bool {
+	return ctx.Value(hostedOwnerKey{}) == false
+}
 
 func newHostedSite(origin, base, sessionURL string) (*hostedSite, error) {
 	if origin == "" {
@@ -87,14 +96,11 @@ func (s *hostedSite) serve(mux *http.ServeMux, w http.ResponseWriter, r *http.Re
 	case "GET /api/insights/config":
 		jsonResponse(w, 200, map[string]any{"configured": false})
 		return
-	case "GET /api/library", "GET /api/library/demos", "GET /api/analyses", "GET /api/demos/{id}", "GET /api/demos/{id}/analysis", "GET /api/demos/{id}/statistics", "GET /api/demos/{id}/status", "POST /api/library/demos/{id}/parse", "POST /api/library/reparse", "POST /api/insights/evidence", "POST /api/demos/{id}/tactics":
+	case "GET /api/library", "GET /api/library/demos", "GET /api/analyses", "GET /api/demos/{id}", "GET /api/demos/{id}/analysis", "GET /api/demos/{id}/statistics", "GET /api/demos/{id}/status", "POST /api/library/demos/{id}/parse", "POST /api/insights/evidence", "POST /api/demos/{id}/tactics":
+		r = r.WithContext(context.WithValue(r.Context(), hostedOwnerKey{}, s.isOwner(r)))
+	case "POST /api/library/reparse":
 		if !s.isOwner(r) {
-			switch pattern {
-			case "GET /api/library", "GET /api/library/demos", "GET /api/analyses":
-				jsonResponse(w, 200, map[string]any{"requiresLogin": true, "enabled": true, "scanning": false, "count": 0, "directory": "服务器录像库", "result": map[string]any{}, "demos": []any{}})
-			default:
-				apiError(w, 401, "请先登录个人网站管理员账号，再访问服务器录像")
-			}
+			apiError(w, 401, "请先登录个人网站管理员账号，再重新解析服务器录像")
 			return
 		}
 	default:

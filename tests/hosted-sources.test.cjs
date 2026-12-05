@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const createSources = require('../web/hosted-sources.js');
+const {loadReplay} = require('../web/replay-library.js');
 const insights = require('../web/hosted-insights.js');
 const scope = require('../web/team-economy.js');
 const onlineId = 'ca11ab1e', localId = 'local-ca11ab1e';
@@ -29,6 +30,37 @@ function setup(contentSHA256) {
   const router = createSources(network,{fetch:local, catalog, analyses:catalog}, {getItem:k=>preferences.get(k),setItem:(k,v)=>preferences.set(k,v)});
   return {router, networkCalls, browserCalls};
 }
+test('guests can open an unparsed server demo while reparse controls follow the latest catalog permission', async () => {
+  const access = [];
+  let canReparse = false, unavailable = false;
+  const match = {id:onlineId, name:'Public game', status:'discovered'};
+  const replay = {id:onlineId, frames:[{t:0}]};
+  async function network(path, options = {}) {
+    if (path === '/api/library/demos') {
+      if (unavailable) return Response.json({}, {status:503});
+      return Response.json({demos:[match], canReparse});
+    }
+    if (path === '/api/library/demos/'+onlineId+'/parse') {
+      assert.equal(options.method, 'POST');
+      assert.deepEqual(JSON.parse(options.body), {mode:'playback'});
+      return Response.json({id:onlineId, status:'queued'}, {status:202});
+    }
+    if (path === '/api/demos/'+onlineId+'/status') return Response.json({id:onlineId, status:'ready'});
+    if (path === '/api/demos/'+onlineId) return Response.json(replay);
+    assert.fail('Unexpected network request ' + path);
+  }
+  const sources = createSources(network, {catalog:async () => ({demos:[]})}, null, value => access.push(value));
+  const catalog = async () => (await sources.fetch('/api/library/demos')).json();
+  const [demo] = (await catalog()).demos;
+  assert.equal(demo.sourceType, 'online');
+  assert.deepEqual((await loadReplay(demo.id, {fetch:sources.fetch})).data, replay);
+  canReparse = true;
+  await catalog();
+  unavailable = true;
+  assert.equal((await catalog()).demos[0].id, onlineId);
+  assert.deepEqual(access, [false, true, false]);
+});
+
 test('online and browser-local records with matching filenames stay selectable and aggregate together', async () => {
   const {router,networkCalls} = setup(), demos=(await (await router.fetch('/api/library/demos')).json()).demos;
   assert.deepEqual(demos.map(d=>d.sourceType),['online','offline']);

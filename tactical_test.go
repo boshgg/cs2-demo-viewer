@@ -117,8 +117,8 @@ func TestTacticalRoutes(t *testing.T) {
 	if code, res := do("/api/sample/tactics", q); code != 200 || len(res.Hits) != 3 || len(res.Hits[0].Frames) != 0 {
 		t.Fatalf("public sample %d, hits %d", code, len(res.Hits))
 	}
-	if code, _ := do("/api/demos/c0ffee/tactics", q); code != 401 {
-		t.Fatal("private server demo", code)
+	if code, _ := do("/api/demos/c0ffee/tactics", q); code != 404 {
+		t.Fatal("unpublished server demo", code)
 	}
 	q.MinPlayers = 0
 	if code, _ := do("/api/sample/tactics", q); code != 400 {
