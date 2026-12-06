@@ -1,3 +1,8 @@
+## v4.16.1 · 固定回放中的姓名和枪械
+
+- 2D 回放中，姓名固定在人物圆点正上方，枪械图标固定在姓名上方。多人交叉或重叠时，两行标签随各自选手移动，保持原有尺寸和透明度。
+- In 2D replay, each name stays above its player marker with the weapon icon above the name. The compact, translucent labels keep their positions even when players cross or overlap.
+
 ## v4.16.0 · 在 CS2 播放当前回合
 
 - 在 Windows 的 2D 回放页选择真实比赛的一个回合，点击「在 CS2 播放本回合」。网页版首次使用时，解压此版本并启动一次桌面 Viewer，以注册回放链接。

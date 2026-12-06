@@ -21,7 +21,6 @@
     let width = 800, height = 600, zoom = 1, camera = { x: 512, y: 512 };
     let imageKey = null, extent = { x: 0, y: 0, w: 1024, h: 1024 };
     let pointer = null, dragging = false, hoveredId = null, hoverPoint = null, hitTargets = [], labelTargets = [], lastDrawTime = null;
-    let previousLabels = new Map(), labelView = '', labelTime = null, annotationObstacles = [];
     const tooltip = document.createElement('div');
     tooltip.className = 'radar-tooltip'; tooltip.hidden = true;
     canvas.parentElement.append(tooltip);
@@ -66,7 +65,6 @@
       imageKey = getState().images.upper; autoExtent();
       camera = { x: extent.x + extent.w / 2, y: extent.y + extent.h / 2 }; zoom = 1;
       tooltip.hidden = true; hoveredId = null; hoverPoint = null; updateZoom();
-      previousLabels.clear();labelView = '';labelTime = null;
     }
     function updateZoom() { if ($('zoom-label')) $('zoom-label').textContent = `${Math.round(zoom * 100)}%`; }
     function zoomAt(factor, anchor = { x: width / 2, y: height / 2 }) {
@@ -243,10 +241,6 @@
           const p = tr.point(q);ctx.save();ctx.globalAlpha = otherFloor(q) ? .25 : 1;icon(p, u.type, selected ? 8 : 6, selected);
           ctx.font = '10px Segoe UI';ctx.textAlign = 'center';ctx.fillStyle = style.color;
           if (selected || $('show-names')?.checked) ctx.fillText(u.owner || s.players.get(u.ownerId)?.name || '未知投掷者', p.x, p.y - 15);ctx.restore();
-          if (selected || $('show-names')?.checked) {
-            const text = u.owner || s.players.get(u.ownerId)?.name || '未知投掷者';ctx.font = '10px Segoe UI';
-            const w = ctx.measureText(text).width + 6;annotationObstacles.push({x:p.x-w/2,y:p.y-27,w,h:14});
-          }
           hitTargets.push({ ...p, kind: 'utility', data: u, radius: 12 });
         }
         if (selected && path.length) {
@@ -306,36 +300,29 @@
       // and name belong to this round and should survive either condition.
       const present = new Set(players.map(p => String(p.id)));
       for (const [id, e] of deaths) if (!present.has(id)) players.push({id, ...e.victimPos, name:e.victim, team:e.victimTeam || s.players.get(id)?.team, alive:false, hp:0});
-      const items = [], obstacles = [...annotationObstacles];
-      const visible = players.map(p => ({p, pos:tr.point(p), id:String(p.id)})).filter(({pos}) => pos.x >= 0 && pos.x <= width && pos.y >= 0 && pos.y <= height);
-      const view = `${round}:${$('floor-select').value}:${width}:${height}:${tr.scale.toFixed(4)}`;
-      if (view !== labelView || labelTime !== null && (s.t < labelTime || s.t - labelTime > .75)) previousLabels.clear();
-      labelView = view;labelTime = s.t;
+      const markers = players.map(p => ({p, pos:tr.point(p), id:String(p.id)}));
+      // Keep overlapping labels in the same paint order if the next frame lists players differently.
+      markers.sort((a,b) => (s.slots.get(a.id) || 0) - (s.slots.get(b.id) || 0) || a.id.localeCompare(b.id));
       // Only the marker radius adapts to crowding. World/screen centers remain exact.
-      for (const item of visible) {
-        const nearest = Math.min(Infinity, ...visible.filter(other => other !== item).map(other => Math.hypot(item.pos.x - other.pos.x, item.pos.y - other.pos.y)));
+      for (const item of markers) {
+        const nearest = Math.min(Infinity, ...markers.filter(other => other !== item).map(other => Math.hypot(item.pos.x - other.pos.x, item.pos.y - other.pos.y)));
         item.radius = Math.max(2.2, Math.min(radius, (nearest - 1.5) / 2));
         item.crowded = nearest < radius * 2 + 7;
         item.selected = item.id === s.selectedId || item.id === hoveredId;
         item.dim = otherFloor(item.p);
       }
-      visible.sort((a,b) => Number(a.selected)-Number(b.selected));
       // Keep every marker above the ripples, including when teammates overlap.
-      for (const item of visible) {
+      for (const item of markers) {
         const {p, pos, radius:r, selected, dim} = item;
-        let clearance = radius + 4;
         const movement = showMovement && window.ReplayMovement.effect(p);
         if (movement) {
           ctx.save();
           ctx.globalAlpha = dim ? .22 : s.selectedId && !selected ? .5 : 1;
-          const extent = window.ReplayMovement.draw(ctx, pos.x, pos.y, r, movement, s.t);
+          window.ReplayMovement.draw(ctx, pos.x, pos.y, r, movement, s.t);
           ctx.restore();
-          clearance = Math.max(clearance, extent + 1);
         }
-        obstacles.push({x:pos.x-clearance,y:pos.y-clearance,w:clearance*2,h:clearance*2});
-        item.anchorGap = clearance + 1;
       }
-      for (const {p, id, pos, radius:r, anchorGap, crowded, selected, dim} of visible) {
+      for (const {p, pos, radius:r, crowded, selected, dim} of markers) {
         const color = p.team === 3 ? '#529fe8' : '#f0af3f';
         ctx.save();ctx.globalAlpha = dim ? .22 : s.selectedId && !selected ? .5 : 1;
         ctx.translate(pos.x, pos.y);
@@ -352,13 +339,24 @@
           if (!crowded && p.flash > .1) {ctx.strokeStyle = '#fffde5';ctx.lineWidth = 2;ctx.beginPath();ctx.arc(0, 0, r + 5, 0, Math.PI * 2);ctx.stroke();}
         }
         ctx.restore();hitTargets.push({ ...pos, radius: Math.max(r + 3, 6), kind: 'player', data: p });
+      }
+      // Each row keeps its own offset from the player center, even when the other row is hidden.
+      for (const {p, id, pos, selected, dim} of markers) {
         const showName = namesEnabled || selected, showGun = gunsEnabled && p.alive && p.weapon;
         if (!showName && !showGun) continue;
-        let text = '', nameWidth = 0;
+        const nameTop = pos.y - radius - 5 - nameHeight;
+        const gunTop = nameTop - 1 - gunHeight;
+        const strength = dim ? .45 : s.selectedId && !selected ? .65 : 1;
+        ctx.save();
+        if (showGun) {
+          ctx.globalAlpha = strength * (selected ? .86 : .66);
+          window.ReplayIcons.draw(ctx, p.weapon, pos.x, gunTop + gunHeight / 2, gunWidth, gunHeight);
+          labelTargets.push({id, x:pos.x - gunWidth / 2, y:gunTop, w:gunWidth, h:gunHeight});
+        }
         if (showName) {
           ctx.font = nameFont;
           const name = s.players.get(id)?.name || p.name || '玩家';
-          text = name;
+          let text = name;
           if (ctx.measureText(name).width > 62) {
             text = '';
             for (const letter of name) {
@@ -367,52 +365,20 @@
             }
             text += '…';
           }
-          nameWidth = Math.ceil(ctx.measureText(text).width) + 6;
-        }
-        items.push({id, p, anchor:pos, anchorGap, radius:r, selected, dim, showGun, text, nameWidth,
-          w:Math.max(nameWidth, showGun ? gunWidth : 0),
-          h:(showName ? nameHeight : 0) + (showGun ? gunHeight : 0) + (showName && showGun ? 1 : 0),
-          order:s.slots.get(id) || 0});
-      }
-      const placements = window.ReplayLabels.place(items, {width,height,obstacles,previous:previousLabels});
-      previousLabels = new Map(placements.map(b => [b.id,b]));
-      // A short, centered stack needs no line. Connect displaced labels from
-      // the edge of their marker so the player dot and direction stay clear.
-      for (const b of placements) {
-        const {anchor, anchorGap, radius:r, selected, dim} = b;
-        if (Math.abs(b.y + b.h + anchorGap - anchor.y) < 1 && Math.abs(b.x + b.w / 2 - anchor.x) < 8) continue;
-        const first = b.leader.findIndex(point => Math.hypot(point.x-anchor.x, point.y-anchor.y) > r + 1);
-        if (first < 0) continue;
-        const dx = b.leader[first].x - anchor.x, dy = b.leader[first].y - anchor.y;
-        const inset = (r + 1) / Math.hypot(dx, dy);
-        ctx.save();ctx.globalAlpha = dim ? .16 : selected ? .55 : .34;
-        ctx.lineWidth = .8;ctx.strokeStyle = b.p.team === 3 ? '#a2cfff' : '#efc477';
-        ctx.beginPath();ctx.moveTo(anchor.x + dx * inset, anchor.y + dy * inset);
-        for (const point of b.leader.slice(first)) ctx.lineTo(point.x, point.y);
-        ctx.stroke();ctx.restore();
-      }
-      for (const b of placements) {
-        const {p, selected, dim, showGun, text, nameWidth} = b;
-        const center = b.x + b.w / 2, strength = dim ? .45 : s.selectedId && !selected ? .65 : 1;
-        labelTargets.push(b);
-        ctx.save();
-        if (showGun) {
-          ctx.globalAlpha = strength * (selected ? .86 : .66);
-          window.ReplayIcons.draw(ctx, p.weapon, center, b.y + gunHeight / 2, gunWidth, gunHeight);
-        }
-        if (nameWidth) {
-          const top = b.y + b.h - nameHeight;
+          const nameWidth = Math.ceil(ctx.measureText(text).width) + 6;
+          const left = pos.x - nameWidth / 2;
           ctx.globalAlpha = strength * (selected ? .83 : .66);
           ctx.fillStyle = !p.alive ? '#b6bbc0' : p.team === 3 ? '#a2cfff' : '#f4c676';
-          ctx.beginPath();ctx.roundRect(center - nameWidth / 2, top, nameWidth, nameHeight, nameHeight / 2);ctx.fill();
+          ctx.beginPath();ctx.roundRect(left, nameTop, nameWidth, nameHeight, nameHeight / 2);ctx.fill();
           ctx.globalAlpha = strength * .94;
           ctx.fillStyle = '#10151b';ctx.font = nameFont;ctx.textAlign = 'center';ctx.textBaseline = 'middle';
-          ctx.fillText(text, center, top + nameHeight / 2);
+          ctx.fillText(text, pos.x, nameTop + nameHeight / 2);
+          labelTargets.push({id, x:left, y:nameTop, w:nameWidth, h:nameHeight});
         }
         ctx.restore();
       }
       // Draw the exact selected/hovered coordinate last, even for identical positions.
-      for (const {pos,selected,radius:r,p} of visible) if (selected) {
+      for (const {pos,selected,radius:r,p} of markers) if (selected) {
         ctx.save();ctx.strokeStyle = '#fff';ctx.lineWidth = 1.4;ctx.beginPath();ctx.arc(pos.x,pos.y,r+3,0,Math.PI*2);ctx.stroke();
         ctx.fillStyle = p.team === 3 ? '#529fe8' : '#f0af3f';ctx.beginPath();ctx.arc(pos.x,pos.y,1.3,0,Math.PI*2);ctx.fill();ctx.restore();
       }
@@ -450,7 +416,7 @@
       lastDrawTime = s.t;
       if (imageKey !== s.images.upper) reset();
       const tr = transform(), frame = s.data.frames[s.frameIndex];if (!frame) return;
-      hitTargets = [];labelTargets = [];annotationObstacles = [];
+      hitTargets = [];labelTargets = [];
       const image = s.images[$('floor-select').value] || s.images.upper;
       if (image) {ctx.save();ctx.filter = 'grayscale(1) brightness(.68)';ctx.drawImage(image, tr.left, tr.top, 1024 * tr.scale, 1024 * tr.scale);ctx.restore();}
       else {
@@ -462,13 +428,12 @@
       }
       if ($('show-trails').checked) drawTrails(tr, frame);
       drawUtilities(tr, frame);drawKills(tr, frame);drawShots(tr, frame);drawBomb(tr, frame);
-      if (validPoint(frame.bomb) && frame.bomb.state !== 'carried') {const bp=tr.point(frame.bomb);annotationObstacles.push({x:bp.x-35,y:bp.y-15,w:70,h:38});}
       drawPlayers(tr);
       if (hoverPoint && !pointer) showTooltip(hoverPoint);
     }
     function eventPoint(e) { const r = canvas.getBoundingClientRect();return { x: e.clientX - r.left, y: e.clientY - r.top }; }
     function nearby(p) { return hitTargets.filter(h => Math.hypot(h.x - p.x, h.y - p.y) <= h.radius).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)); }
-    function labelAt(p) {return labelTargets.find(b => p.x >= b.x && p.x <= b.x+b.w && p.y >= b.y && p.y <= b.y+b.h);}
+    function labelAt(p) {return labelTargets.findLast(b => p.x >= b.x && p.x <= b.x+b.w && p.y >= b.y && p.y <= b.y+b.h);}
     function showTooltip(p) {
       const s = getState(), label = labelAt(p), hits = label ? hitTargets.filter(h => h.kind === 'player' && String(h.data.id) === label.id) : nearby(p);
       hoveredId = hits.find(h => h.kind === 'player') ? String(hits.find(h => h.kind === 'player').data.id) : null;
@@ -479,7 +444,7 @@
         line.textContent = h.kind === 'player' ? `#${s.slots.get(String(d.id)) || '?'} ${s.players.get(String(d.id))?.name || d.name || '玩家'} · ${d.alive ? `${d.hp} HP · ${d.weapon || '—'}` : '已阵亡'}${otherFloor(d) ? ' · 另一楼层' : ''}` : `${types[d.type]?.name || '道具'} · ${d.owner || '未知投掷者'}${otherFloor(d) ? ' · 另一楼层' : ''}`;
         tooltip.append(line);
       }
-      if (hits.length > 1) {const note = document.createElement('small');note.textContent = '此处多人靠近；点击独立标签或重复点击可切换，滚轮可放大。人物坐标始终不变。';tooltip.append(note);}
+      if (hits.length > 1) {const note = document.createElement('small');note.textContent = '多人位置重叠。重复点击人物圆点可切换选手。';tooltip.append(note);}
       tooltip.hidden = false;tooltip.style.left = `${clamp(p.x + 14, 8, Math.max(8, width - 300))}px`;tooltip.style.top = `${clamp(p.y + 18, 8, Math.max(8, height - tooltip.offsetHeight - 10))}px`;
     }
     canvas.addEventListener('wheel', e => {if (!getState().data) return;e.preventDefault();zoomAt(Math.exp(-e.deltaY * .0015), eventPoint(e));tooltip.hidden = true;}, { passive: false });

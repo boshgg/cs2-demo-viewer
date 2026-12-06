@@ -93,7 +93,7 @@ test('ripples stay centered, follow replay time and distinguish speed and postur
 });
 
 function mountPhoneRadar({ window, document }, state, ctx, onSelect) {
-  for (const name of ['labels.js', 'radar.js']) vm.runInNewContext(source(name), { window, document });
+  vm.runInNewContext(source('radar.js'), { window, document });
   const canvas = new Element();
   canvas.parentElement = new Element();
   canvas.getContext = () => ctx;
@@ -152,11 +152,12 @@ test('radar draws movement from the active sample on a phone even with names and
 function playerLabels(players) {
   const fixture = page(), operations = [], selected = [], saved = [];
   fixture.window.devicePixelRatio = 2;
-  let pill;
+  let pill, tx = 0, ty = 0;
   const ctx = new Proxy({
     globalAlpha: 1,
-    save() { saved.push(this.globalAlpha); },
-    restore() { this.globalAlpha = saved.pop(); },
+    save() { saved.push([this.globalAlpha, tx, ty]); },
+    restore() { [this.globalAlpha, tx, ty] = saved.pop(); },
+    translate(x, y) { tx += x; ty += y; },
     measureText: value => ({ width: value.length * 5 }),
     fillText(value, x, y) { operations.push({ type: 'text', value, x, y, alpha: this.globalAlpha }); },
     beginPath() { pill = null; },
@@ -164,7 +165,7 @@ function playerLabels(players) {
     fill() { if (pill) operations.push({type:'pill', ...pill, alpha:this.globalAlpha}); },
     arc(x, y, radius, start, end) {
       if (x === 0 && y === 0 && end - start === 2 * Math.PI) {
-        operations.push({ type:'dot', alpha:this.globalAlpha });
+        operations.push({ type:'dot', x:tx, y:ty, color:this.fillStyle, alpha:this.globalAlpha });
       }
     }
   }, { get: (target, key) => target[key] ?? (() => {}) });
@@ -179,15 +180,13 @@ function playerLabels(players) {
     data:{frames:[{t:0, round:1, players:players.map(p => ({alive:true, hp:100, team:3, ...p}))}]}
   };
   const { radar, events } = mountPhoneRadar(fixture, state, ctx, id => selected.push(id));
-  let boxes;
-  const place = fixture.window.ReplayLabels.place;
-  fixture.window.ReplayLabels.place = (items, options) => (boxes = place(items, options));
+  radar.resize();
   function draw(names, weapons) {
     fixture.get('show-names').checked = names;
     fixture.get('map-guns').checked = weapons;
     operations.length = 0;
-    radar.resize();
-    return { boxes, text:operations.filter(op => op.type === 'text'), guns:operations.filter(op => op.type === 'weapon'),
+    radar.draw();
+    return { text:operations.filter(op => op.type === 'text'), guns:operations.filter(op => op.type === 'weapon'),
       pills:operations.filter(op => op.type === 'pill'),
       dots:operations.filter(op => op.type === 'dot') };
   }
@@ -197,7 +196,9 @@ function playerLabels(players) {
     events.get('pointerup')(e);
     return selected.at(-1);
   }
-  return { draw, click };
+  return { draw, click, state, get:fixture.get,
+    hover:(x,y) => events.get('pointermove')({clientX:x,clientY:y}),
+    zoom:() => events.get('keydown')({key:'+',preventDefault(){}}) };
 }
 
 test('radar stacks the translucent weapon above the name without adding their widths or dimming the dot', () => {
@@ -209,28 +210,99 @@ test('radar stacks the translucent weapon above the name without adding their wi
   assert.equal(guns.text.length, 0);
   assert.equal(guns.pills.length, 0, 'a weapon by itself needs no nameplate');
   assert.equal(hidden.text.length + hidden.guns.length, 0);
-  const [label] = both.text, [gun] = both.guns, [box] = both.boxes, [pill] = both.pills;
+  const [label] = both.text, [gun] = both.guns, [pill] = both.pills, [dot] = both.dots;
   assert.ok(gun.y + gun.h / 2 < label.y, 'the silhouette sits above the name');
   assert.ok(gun.y < pill.y && pill.y <= label.y && label.y <= pill.y + pill.h, 'only the name has a background');
-  assert.ok(box.w <= Math.max(names.boxes[0].w, guns.boxes[0].w) + 1, 'the two rows share their horizontal space');
-  assert.ok(box.y + box.h < box.anchor.y, 'an isolated label sits above its own marker');
+  assert.equal(gun.x, dot.x);
+  assert.equal(label.x, dot.x);
+  assert.ok(pill.y + pill.h < dot.y);
+  assert.equal(names.text[0].y, label.y, 'toggling weapons preserves the name row');
+  assert.equal(guns.guns[0].y, gun.y, 'toggling names preserves the weapon row');
   for (const part of [label, gun, pill]) assert.ok(part.alpha > 0 && part.alpha < 1);
   assert.ok(both.dots.length && both.dots.every(p => p.alpha === 1));
 });
 
-test('overlapping phone-edge markers retain a separate selectable name and weapon for each player', () => {
-  const players = ['A','B','C','D','E'].map((id, i) => ({id,name:'Player'+id,weapon:'weapon-'+id,x:i+1,y:1020}));
-  const {draw, click} = playerLabels(players);
-  const {boxes, text, guns} = draw(true,true);
-  assert.equal(boxes.length, players.length);
-  for (const p of players) {
-    const box = boxes.find(b => b.id === p.id);
-    assert.ok(!box.overflow && box.x >= 0 && box.y >= 0 && box.x + box.w <= 320 && box.y + box.h <= 350);
-    const label = text.find(item => item.value === p.name), gun = guns.find(item => item.value === p.weapon);
-    assert.ok(label && gun && gun.y < label.y);
-    assert.equal(click(label.x,label.y), p.id);
-    assert.equal(click(gun.x,gun.y), p.id);
+test('players crossing and overlapping keep both rows fixed to their own moving marker', () => {
+  const alice = {id:'a',name:'Alice',weapon:'AWP',x:300,y:512,team:3,hp:100,alive:true};
+  const bob = {id:'b',name:'Bob',weapon:'AK',x:700,y:512,team:2,hp:100,alive:true};
+  const {draw,state,get,hover,zoom} = playerLabels([alice,bob]);
+  get('show-movement').checked = true;
+  // The players meet at the middle sample. Their array order changes between samples.
+  state.data.frames = [
+    {t:0,round:1,players:[alice,bob]},
+    {t:.5,round:1,players:[{...bob,x:500},{...alice,x:500}]},
+    {t:1,round:1,players:[{...alice,x:700,movement:'run'},{...bob,x:300}]}
+  ];
+  function positionForAlice() {
+    const {text,guns,dots} = draw(true,true);
+    const dot = dots.find(d => d.color === '#529fe8');
+    const label = text.find(t => t.value === 'Alice'), gun = guns.find(g => g.value === 'AWP');
+    assert.equal(label.x, dot.x);
+    assert.equal(gun.x, dot.x);
+    return {dot, label, nameOffset:label.y-dot.y, gunOffset:gun.y-dot.y};
   }
+  const first = positionForAlice();
+  const positions = [];
+  for (const t of [.2,.45,.49,.5,.51,.55,.8,1]) {
+    state.t = t;
+    state.frameIndex = state.data.frames.findLastIndex(frame => frame.t <= t);
+    const now = positionForAlice();
+    assert.equal(now.nameOffset, first.nameOffset);
+    assert.equal(now.gunOffset, first.gunOffset);
+    positions.push(now.dot.x);
+  }
+  assert.ok(positions.every((x,i) => i===0 || x>positions[i-1]), 'marker moves during interpolation');
+  state.selectedId='a';
+  const end=positionForAlice();
+  hover(end.label.x,end.label.y);
+  zoom();
+  const zoomed=positionForAlice();
+  assert.equal(zoomed.nameOffset,first.nameOffset);
+  assert.equal(zoomed.gunOffset,first.gunOffset);
+});
+
+test('labels at the phone edge keep their offsets even when the canvas clips them', () => {
+  const {state,draw}=playerLabels([{id:'a',name:'Alice',weapon:'AWP',x:512,y:512}]);
+  const center=draw(true,true);
+  Object.assign(state.data.frames[0].players[0],{x:-18,y:1090});
+  const edge=draw(true,true);
+  const [dot]=edge.dots, [label]=edge.text, [gun]=edge.guns;
+  assert.ok(dot.x>0 && dot.y>0);
+  assert.ok(edge.pills[0].x<0 && gun.y<0);
+  assert.equal(label.x,dot.x);
+  assert.equal(gun.x,dot.x);
+  assert.ok(Math.abs((label.y-dot.y)-(center.text[0].y-center.dots[0].y))<1e-8);
+  assert.ok(Math.abs((gun.y-dot.y)-(center.guns[0].y-center.dots[0].y))<1e-8);
+});
+
+test('coincident players draw and select the same top name and weapon across frames', () => {
+  const players=['A','B','C','D','E'].map(id => ({id,name:'Player'+id,weapon:'weapon-'+id,x:512,y:512}));
+  const {state,draw,click}=playerLabels(players);
+  for(let i=0;i<2;i++) {
+    const {text,guns}=draw(true,true);
+    assert.deepEqual(text.map(t=>t.value),players.map(p=>p.name));
+    assert.deepEqual(guns.map(g=>g.value),players.map(p=>p.weapon));
+    assert.ok(text.every(t=>t.x===text[0].x && t.y===text[0].y));
+    assert.ok(guns.every(g=>g.x===guns[0].x && g.y===guns[0].y));
+    assert.equal(click(text[0].x,text[0].y),'E');
+    assert.equal(click(guns[0].x,guns[0].y),'E');
+    state.data.frames[0].players.reverse();
+    state.selectedId='A';
+  }
+});
+
+test('a short name leaves the wider name below it selectable', () => {
+  const { draw, click } = playerLabels([
+    { id: 'lower', name: 'LongerPlayer', weapon: 'AWP', x: 512, y: 512 },
+    { id: 'upper', name: 'I', weapon: 'AK', x: 512, y: 512 }
+  ]);
+  const { pills, guns, text } = draw(true, true);
+  const [lower, upper] = pills;
+  const visibleSide = upper.x + upper.w + 1;
+  assert.ok(visibleSide < lower.x + lower.w);
+  assert.ok(visibleSide < guns[1].x + guns[1].w / 2);
+  assert.equal(click(visibleSide, text[0].y), 'lower');
+  assert.equal(click(text[1].x, text[1].y), 'upper');
 });
 
 test('roster describes movement to screen readers while the visible details only show match information', () => {

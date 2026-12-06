@@ -317,7 +317,7 @@
   "C4 已拆除": "C4 defused",
   "C4 已爆炸": "C4 exploded",
   "· 另一楼层": "· Other floor",
-  "此处多人靠近；点击独立标签或重复点击可切换，滚轮可放大。人物坐标始终不变。": "Players overlap here. Select a label or click again to cycle. Scroll to zoom.",
+  "多人位置重叠。重复点击人物圆点可切换选手。": "Players overlap here. Click the marker again to cycle through them.",
   "匕首": "Knife",
   "C4 炸弹": "C4 bomb",
   "防弹衣": "Kevlar",
