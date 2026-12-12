@@ -13,6 +13,16 @@ import (
 
 type localeContextKey struct{}
 
+// Insert after the workspace URL rewrite so that the main site link never
+// points back at /viewer/ or /viewer/en/.
+func siteHomeLink(english bool) string {
+	title, label := "返回 BoshGG 首页", "首页"
+	if english {
+		title, label = "Back to BoshGG home", "Home"
+	}
+	return fmt.Sprintf(`<a class="site-home" href="/" aria-label="%s" title="%s"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg><strong>BOSHGG</strong><span>%s</span></a>`, title, title, label)
+}
+
 // Render real links in the first response, including when the language script
 // is still downloading or the user opens a link in a separate tab.
 func languageLinks(base string, page *url.URL, english bool) string {

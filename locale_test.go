@@ -6,6 +6,7 @@ import (
 	"html"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os/exec"
 	"regexp"
@@ -14,6 +15,61 @@ import (
 )
 
 const replayLinkQuery = "?demo=local%2B1&round=7"
+
+func TestViewerHomeLinks(t *testing.T) {
+	for _, mode := range []struct {
+		name, origin, base, target string
+	}{
+		{"hosted", "https://viewer.example", "/viewer/", "/"},
+		{"root", "https://viewer.example", "/", ""},
+		{"desktop", "http://127.0.0.1:8765", "/", ""},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			a, _ := testViewer(t)
+			if mode.name != "desktop" {
+				var err error
+				a.hosted, err = newHostedSite(mode.origin, mode.base, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			h := a.handler()
+			if mode.target != "" {
+				css := httptest.NewRecorder()
+				h.ServeHTTP(css, httptest.NewRequest(http.MethodGet, mode.origin+"/navigation.css", nil))
+				version := css.Header().Get("ETag")
+				if css.Code != http.StatusOK || version == "" || version == `"`+appVersion+`"` {
+					t.Fatal("navigation styles must be versioned independently of the parser")
+				}
+				worker := httptest.NewRecorder()
+				h.ServeHTTP(worker, httptest.NewRequest(http.MethodGet, mode.origin+"/offline-shell.js", nil))
+				if !strings.Contains(worker.Body.String(), "const viewerNavigation = "+version+";") {
+					t.Fatal("stale offline navigation")
+				}
+			}
+			for prefix, label := range map[string]string{"": "返回 BoshGG 首页", "en/": "Back to BoshGG home"} {
+				for _, page := range []string{"", "analysis.html", "statistics.html", "insights.html"} {
+					r := httptest.NewRequest(http.MethodGet, mode.origin+"/"+prefix+page+replayLinkQuery, nil)
+					w := httptest.NewRecorder()
+					h.ServeHTTP(w, r)
+					body := w.Body.String()
+					if w.Code != http.StatusOK {
+						t.Fatalf("%s: HTTP %d", r.URL, w.Code)
+					}
+					if mode.target == "" {
+						if strings.Contains(body, `class="site-home"`) {
+							t.Errorf("%s: root installations must not link to themselves", r.URL)
+						}
+					} else if !strings.Contains(body, `href="`+mode.base+`navigation.css"`) {
+						t.Errorf("%s: expected shared navigation styles", r.URL)
+					} else if !strings.Contains(body, `class="site-home" href="`+mode.target+`" aria-label="`+label+`"`) {
+						t.Errorf("%s: missing site home link", r.URL)
+					}
+				}
+			}
+		})
+	}
+}
 
 // Inspect the server response before any page scripts run. Both languages
 // must be reachable even while a mobile browser is loading the offline shell.

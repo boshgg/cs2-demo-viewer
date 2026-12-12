@@ -1,16 +1,38 @@
-/* Shared navigation uses the map analysis header as its visual reference.
-   Keep these colors independent of each workspace's content theme. */
+/* A single compact bar connects each workspace and the main site. */
+.app-topbar .site-home {
+  order: -3;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid #405231;
+  border-radius: 9px;
+  gap: 6px;
+  color: #c1f45a;
+  background: #1d2616;
+  text-decoration: none;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.site-home strong { font-size: 13px; font-weight: 800; letter-spacing: -.025em; }
+.app-topbar .site-home:hover, .app-topbar .site-home:focus-visible {
+  color: #10150b;
+  background: #c1f45a;
+  border-color: #c1f45a;
+}
 .app-topbar .viewer-language {
   display: inline-flex; flex: 0 0 auto; align-items: stretch; gap: 2px;
-  padding: 2px; background: #202830; border: 1px solid #43545f; border-radius: 7px;
+  padding: 2px; background: #16191f; border: 1px solid #343945; border-radius: 8px;
 }
 .app-topbar .viewer-language a {
   display: inline-flex; align-items: center; justify-content: center; min-height: 30px;
   padding: 0 9px; border-radius: 4px; color: #e2e9ec;
   font-size: 12px; line-height: 1.2; text-decoration: none; white-space: nowrap;
 }
-.app-topbar .viewer-language a[aria-current="true"] { background: #354d52; color: #c3fff5; }
-.app-topbar .viewer-language a:hover { background: #30424a; }
+.app-topbar .viewer-language a:hover { background: #272c34; }
+.app-topbar .viewer-language a[aria-current="true"] { background: #2b3621; color: #c1f45a; }
 .app-topbar {
   box-sizing: border-box;
   display: flex;
@@ -19,9 +41,9 @@
   gap: 14px;
   height: 65px;
   padding: 0 22px;
-  border-bottom: 1px solid #2b323c;
-  background: #171b21;
-  color: #e6e9ed;
+  border-bottom: 1px solid #2a2f37;
+  background: #0c0e12;
+  color: #f6f7f2;
   font: 16px "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
 }
 .app-topbar .app-brand {
@@ -33,7 +55,7 @@
   color: #e6e9ed;
   text-decoration: none;
 }
-.app-brand-mark { font-size: 22px; }
+.app-brand-mark { color: #c1f45a; font-size: 22px; }
 .app-brand-name { font-size: 17px; letter-spacing: -.5px; }
 .app-brand-name b { font-weight: 700; }
 .app-brand-version {
@@ -58,22 +80,23 @@
   flex-shrink: 0;
   gap: 4px;
   height: 100%;
-  margin-left: 26px;
+  margin-left: 12px;
 }
 .app-topbar .app-nav a {
   display: block;
-  padding: 10px 15px;
-  border-radius: 5px;
-  color: #88929f;
-  font-size: 12px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  color: #a7adb7;
+  font-size: 13px;
+  font-weight: 550;
   line-height: normal;
   white-space: nowrap;
   text-decoration: none;
 }
-.app-topbar .app-nav a:hover { background: #222a33; color: #e6e9ed; }
-.app-topbar .app-nav a[aria-current="page"] { background: #27333c; color: #bcece6; }
+.app-topbar .app-nav a:hover { background: #20242b; color: #f6f7f2; }
+.app-topbar .app-nav a[aria-current="page"] { background: #222c1c; color: #c1f45a; }
 .app-topbar a:focus-visible, .app-topbar button:focus-visible {
-  outline: 2px solid #5ed9d1;
+  outline: 2px solid #c1f45a;
   outline-offset: 3px;
 }
 .app-local { margin-left: auto; color: #92a3ae; font-size: 11px; white-space: nowrap; }
@@ -114,14 +137,36 @@
 .replay-page > main { flex: 1 1 0; min-height: 0; height: auto; }
 .replay-page .settings-panel, .replay-page .match-sidebar { top: 129px; }
 
-@media (max-width: 1150px) {
+@media (max-width: 1460px) {
+  .app-topbar:has(> .button) .app-local { display: none; }
+  .app-topbar:has(> .button) .viewer-language { margin-left: auto; }
+}
+@media (max-width: 1240px) {
   .app-topbar { gap: 8px; }
-  .app-topbar .app-nav { margin-left: 8px; }
+  .app-topbar .app-nav { margin-left: 0; }
+  .app-topbar .app-nav a { padding-inline: 9px; }
   .app-topbar .app-local { display: none; }
-  .app-topbar > .button { margin-left: auto; font-size: 9px; }
-  .app-topbar > .button + .button { margin-left: 0; }
+  .app-topbar .viewer-language { margin-left: auto; }
+  .app-topbar > .button { font-size: 11px; padding-inline: 8px; }
   .replay-toolbar { gap: 14px; }
   .replay-toolbar .match-heading { max-width: 28vw; }
+}
+@media (min-width: 701px) and (max-width: 1090px) {
+  .app-topbar { padding-inline: 12px; }
+  .app-topbar .app-brand { gap: 5px; }
+  .app-topbar .app-brand-mark, .app-topbar .app-brand-name small { display: none; }
+  .app-topbar .app-brand-name { font-size: 14px; }
+  .app-topbar .site-home { padding-inline: 8px; }
+  .app-topbar .app-nav a { font-size: 12px; padding-inline: 7px; }
+  .app-topbar .viewer-language a { padding-inline: 6px; }
+}
+@media (min-width: 701px) and (max-width: 990px) {
+  .app-topbar:has(> .button) { height: auto; min-height: 65px; flex-wrap: wrap; padding-block: 8px; }
+  .app-topbar:has(> .button) .app-nav { order: 2; flex-basis: 100%; }
+  .app-topbar:has(> .button) .app-nav a { flex: 1; text-align: center; }
+}
+@media (min-width: 701px) and (max-width: 810px) {
+  .app-topbar .app-brand-version, .app-topbar .site-home span { display: none; }
 }
 @media (max-width: 700px) {
   body { min-width: 0; }
@@ -130,7 +175,8 @@
   .app-topbar .viewer-language { order: -1; margin-left: auto; }
   .app-topbar .viewer-language a { min-height: 44px; min-width: 44px; box-sizing: border-box; font-size: 13px; }
   .app-topbar .app-nav { order: 0; flex-basis: 100%; height: auto; margin-left: 0; }
-  .app-topbar .app-nav a { flex: 1; min-width: 0; text-align: center; white-space: normal; font-size: 12px; padding: 10px 4px; }
+  .app-topbar .site-home { padding-inline: 9px; min-height: 44px; }
+  .app-topbar .app-nav a { flex: 1; min-width: 0; text-align: center; white-space: normal; font-size: 12px; padding: 10px 4px; display: grid; place-items: center; min-height: 44px; }
   .app-topbar > .button { order: 1; margin-left: 0; }
   .replay-page { height: auto; min-height: 100dvh; overflow: auto; }
   .replay-toolbar { display: flex; flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
@@ -141,4 +187,17 @@
   .replay-page > main { flex: none; min-height: 0; }
   .replay-page .settings-panel, .replay-page .match-sidebar { top: 12px; bottom: 100px; max-height: calc(100dvh - 124px); }
   .replay-page.focus-mode .viewer-layout { grid-template-rows: minmax(350px, 63dvh); }
+}
+@media (max-width: 520px) {
+  .app-topbar { gap: 6px; padding: 8px 10px; }
+  .app-topbar .app-brand-mark, .app-topbar .app-brand-name small, .app-topbar .site-home span { display: none; }
+  .app-topbar .app-brand-version { display: block; font-size: 10px; }
+  .app-topbar .app-brand-name { font-size: 14px; }
+  .app-topbar .viewer-language a { padding-inline: 4px; }
+}
+@media (max-width: 360px) {
+  .app-topbar .site-home { gap: 4px; padding-inline: 6px; }
+  .site-home strong, .app-topbar .app-brand-name { font-size: 12px; }
+  .app-topbar .viewer-language a { font-size: 12px; }
+  .app-topbar .app-nav a { font-size: 11px; padding: 8px 2px; }
 }

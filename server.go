@@ -133,6 +133,11 @@ func apiError(w http.ResponseWriter, status int, message string) {
 func (a *app) handler() http.Handler {
 	mux := http.NewServeMux()
 	locale := newViewerLocale(a.assets)
+	// A site-only navigation update can ship independently of the parser.
+	// Refresh the shared stylesheet and offline cache without changing
+	// existing WASM validators or the desktop release identifier.
+	navigation, _ := fs.ReadFile(a.assets, "navigation.css")
+	navigationVersion := fmt.Sprintf("%x", sha256.Sum256(navigation))[:16]
 	serviceBase := "/"
 	if a.hosted != nil {
 		serviceBase = a.hosted.base
@@ -191,6 +196,7 @@ func (a *app) handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		fmt.Fprintf(w, "const viewerRelease = %q;\n", appVersion)
+		fmt.Fprintf(w, "const viewerNavigation = %q;\n", navigationVersion)
 		_, _ = w.Write(script)
 	})
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -270,14 +276,25 @@ func (a *app) handler() http.Handler {
 				source = strings.ReplaceAll(source, "'zh-CN'", "'en-US'")
 			}
 			if strings.HasSuffix(path, ".html") {
-				source = strings.Replace(source, "<!-- language-links -->", languageLinks(serviceBase, r.URL, english), 1)
+				links := languageLinks(serviceBase, r.URL, english)
+				if serviceBase != "/" {
+					links = siteHomeLink(english) + links
+					// Old workers serve en/*.css cache-first. Share the main CSS URL
+					// so online clients revalidate it immediately in either language.
+					source = strings.Replace(source, `href="`+prefix+`navigation.css"`, `href="`+serviceBase+`navigation.css"`, 1)
+				}
+				source = strings.Replace(source, "<!-- language-links -->", links, 1)
 			}
 			_, _ = io.WriteString(w, source)
 			return
 		}
 		// Embedded files have no modification time. A version validator avoids
 		// transferring the WASM parser again for each local recording.
-		w.Header().Set("ETag", strconv.Quote(appVersion))
+		version := appVersion
+		if path == "navigation.css" {
+			version = navigationVersion
+		}
+		w.Header().Set("ETag", strconv.Quote(version))
 		files.ServeHTTP(w, r)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

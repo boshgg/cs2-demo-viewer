@@ -1,7 +1,7 @@
 // Cache only the viewer's application assets. Private online responses and model requests bypass this worker.
 const scope = self.registration.scope;
 const namespace = 'cs2-viewer-shell-' + new URL(scope).pathname + '-';
-const current = namespace + viewerRelease;
+const current = namespace + viewerRelease + (typeof viewerNavigation === 'string' ? '-' + viewerNavigation : '');
 self.addEventListener('install', event => event.waitUntil((async () => {
   const res = await fetch(new URL('offline-assets.json',scope),{cache:'no-store'});
   if (!res.ok) throw new Error('Offline asset list unavailable');
