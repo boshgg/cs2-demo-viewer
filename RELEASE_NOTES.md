@@ -1,3 +1,9 @@
+## v4.18.1 · 跨场搜索性能优化
+
+- 逐帧读取搜索所需的数据，降低首次检索大录像时的内存开销。
+- 在有容量上限的内存缓存中复用搜索数据。重新解析或移除录像后，旧数据不再参与搜索。
+- Stream search data from large replays and reuse results in a bounded cache. Each request still checks access and the current replay revision.
+
 ## v4.18.0 · 回放与跨地图搜索
 
 - 在 2D 回放和地图分析中组合搜索选手、战队、道具、落点、出手点、站位、状态、武器、时间、阵营和胜负。支持中英文联想、筛选表单、条件标签和回合跳转。

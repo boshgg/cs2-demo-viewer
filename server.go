@@ -82,6 +82,7 @@ type app struct {
 	insightsGate            chan struct{}
 	statisticsKey           string
 	statisticsJSON          []byte
+	searchCache             searchCache
 	analysisUpgradeGate     chan struct{}
 	analysisUpgradeFailures map[string]analysisUpgradeFailure
 	reparseParser           func(context.Context, string, string, string, func(float64)) (*DemoData, error)

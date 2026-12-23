@@ -190,6 +190,16 @@ func staleInsights() error {
 // Decode and derive one recording at a time; share the normal statistics
 // concurrency limit so an Agent cannot load a second full replay alongside it.
 func (a *app) withDecodedMatch(ctx context.Context, id string, visit func(*DemoData) error) (statisticsSnapshot, error) {
+	return a.withMatchSnapshot(ctx, id, func(snapshot statisticsSnapshot) error {
+		d, err := a.decodeSnapshot(ctx, snapshot, readStatisticsDemo)
+		if err != nil {
+			return err
+		}
+		return visit(d)
+	})
+}
+
+func (a *app) withMatchSnapshot(ctx context.Context, id string, visit func(statisticsSnapshot) error) (statisticsSnapshot, error) {
 	var snapshot statisticsSnapshot
 	if id != "sample" {
 		a.mu.Lock()
@@ -215,31 +225,32 @@ func (a *app) withDecodedMatch(ctx context.Context, id string, visit func(*DemoD
 	if err := ctx.Err(); err != nil {
 		return snapshot, err
 	}
-	var d *DemoData
-	if id == "sample" {
-		language, _ := ctx.Value(localeContextKey{}).(string)
-		d = sampleDemoForLanguage(language)
-	} else {
-		if !a.currentStatisticsSnapshot(snapshot) {
-			return snapshot, staleInsights()
-		}
-		var err error
-		d, err = readStatisticsDemo(ctx, snapshot)
-		if !a.currentStatisticsSnapshot(snapshot) {
-			return snapshot, staleInsights()
-		}
-		if ctx.Err() != nil {
-			return snapshot, ctx.Err()
-		}
-		if err != nil {
-			return snapshot, &insightsError{500, "录像缓存无法读取，请重新解析：" + id}
-		}
+	if snapshot.job != nil && !a.currentStatisticsSnapshot(snapshot) {
+		return snapshot, staleInsights()
 	}
-	err := visit(d)
+	err := visit(snapshot)
 	if snapshot.job != nil && !a.currentStatisticsSnapshot(snapshot) {
 		return snapshot, staleInsights()
 	}
 	return snapshot, err
+}
+
+func (a *app) decodeSnapshot(ctx context.Context, snapshot statisticsSnapshot, read func(context.Context, statisticsSnapshot) (*DemoData, error)) (*DemoData, error) {
+	if snapshot.job == nil {
+		language, _ := ctx.Value(localeContextKey{}).(string)
+		return sampleDemoForLanguage(language), nil
+	}
+	d, err := read(ctx, snapshot)
+	if !a.currentStatisticsSnapshot(snapshot) {
+		return nil, staleInsights()
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, &insightsError{500, "录像缓存无法读取，请重新解析：" + snapshot.id}
+	}
+	return d, nil
 }
 
 func (a *app) insightsMatchForID(ctx context.Context, id string, req insightsRequest, spatial *spatialBuilder) (insightsMatch, bool, statisticsSnapshot, error) {

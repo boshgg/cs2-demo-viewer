@@ -85,6 +85,51 @@ func TestSearchProjectionRetainsObservations(t *testing.T) {
 	}
 }
 
+func TestSearchCacheRefreshesOnReparseAndChecksVisibility(t *testing.T) {
+	a, h := testViewer(t)
+	const id = "000000000000000000000007"
+	j, data := statisticsFixture(t, a, id, id+"-1", "first.dem")
+	url := "/api/demos/" + id + "/search"
+	first := localRequest(h, "GET", url)
+	if first.Code != 200 || len(a.searchCache.rows) != 2 {
+		t.Fatalf("expected full and compact cache, got %d / %d", first.Code, len(a.searchCache.rows))
+	}
+	data.Name = "second.dem"
+	writeFixtureGzip(t, j.result, data)
+	if again := localRequest(h, "GET", url); !bytes.Equal(again.Body.Bytes(), first.Body.Bytes()) {
+		t.Fatal("unchanged revision should reuse the compressed entry")
+	}
+	j.Revision = id + "-2"
+	if again := localRequest(h, "GET", url); again.Code != 200 || !bytes.Contains(again.Body.Bytes(), []byte("second.dem")) {
+		t.Fatal("new revision reused stale replay")
+	}
+	j.Status = "parsing"
+	if w := localRequest(h, "GET", url+"?utility=1"); w.Code != 409 {
+		t.Fatalf("unready cache visible: %d", w.Code)
+	}
+	a.mu.Lock()
+	delete(a.jobs, id)
+	a.mu.Unlock()
+	if w := localRequest(h, "GET", url); w.Code != 404 {
+		t.Fatalf("removed cache visible: %d", w.Code)
+	}
+}
+
+func TestSearchCacheEvictsLeastRecentlyUsedAndBoundsBytes(t *testing.T) {
+	var c searchCache
+	a, b, d := statisticsSnapshot{job: &job{}, id: "a"}, statisticsSnapshot{job: &job{}, id: "b"}, statisticsSnapshot{job: &job{}, id: "d"}
+	c.store(a, false, []byte("aa"), 4)
+	c.store(b, false, []byte("bb"), 4)
+	if string(c.find(a, false)) != "aa" {
+		t.Fatal("missing cached payload")
+	}
+	c.store(d, true, []byte("dd"), 4)
+	c.store(b, false, []byte("large"), 4)
+	if c.size != 4 || c.find(b, false) != nil || c.find(d, false) != nil || string(c.find(d, true)) != "dd" || string(c.find(a, false)) != "aa" {
+		t.Fatal("cache lost its size or scope invariants")
+	}
+}
+
 func TestSearchProjectionSampleAndCancellation(t *testing.T) {
 	a, _ := testViewer(t)
 	a.hosted, _ = newHostedSite("https://boshgg.com", "/viewer/", "")

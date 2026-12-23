@@ -218,6 +218,47 @@ func encodeSearchProjection(ctx context.Context, dst io.Writer, d *DemoData) err
 	return gz.Close()
 }
 
+// Only immutable gzip payloads survive the request. Entries are guarded by
+// statisticsGate, after caller visibility and current revision checks. No
+// extra files in the user's library, and no retained full player frames.
+const searchCacheLimit = 96 << 20
+
+type searchEntry struct {
+	key     statisticsSnapshot
+	compact bool
+	gzip    []byte
+}
+
+type searchCache struct {
+	rows []searchEntry
+	size int
+}
+
+func (c *searchCache) find(key statisticsSnapshot, compact bool) []byte {
+	for i, item := range c.rows {
+		if item.key == key && item.compact == compact {
+			copy(c.rows[1:i+1], c.rows[:i])
+			c.rows[0] = item
+			return item.gzip
+		}
+	}
+	return nil
+}
+
+func (c *searchCache) store(key statisticsSnapshot, compact bool, payload []byte, budget int) {
+	if key.job == nil || len(payload) > budget {
+		return
+	}
+	for c.size+len(payload) > budget || len(c.rows) >= 128 {
+		last := len(c.rows) - 1
+		c.size -= len(c.rows[last].gzip)
+		c.rows[last] = searchEntry{}
+		c.rows = c.rows[:last]
+	}
+	c.size += len(payload)
+	c.rows = append([]searchEntry{{key, compact, bytes.Clone(payload)}}, c.rows...)
+}
+
 func (a *app) searchProjection(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" {
@@ -230,13 +271,40 @@ func (a *app) searchProjection(w http.ResponseWriter, r *http.Request) {
 	if id == "sample" && r.URL.Query().Get("lang") == "en" {
 		ctx = context.WithValue(ctx, localeContextKey{}, "en")
 	}
-	var body bytes.Buffer
-	snapshot, err := a.withDecodedMatch(ctx, id, func(d *DemoData) error {
-		if r.URL.Query().Get("utility") == "1" {
-			d.Frames = searchUtilityFrames(d)
-			d.Damage, d.Shots = nil, nil
+	compact := r.URL.Query().Get("utility") == "1"
+	var payload []byte
+	snapshot, err := a.withMatchSnapshot(ctx, id, func(key statisticsSnapshot) error {
+		payload = a.searchCache.find(key, compact)
+		if payload != nil {
+			return nil
 		}
-		return encodeSearchProjection(ctx, &body, d)
+		d, err := a.decodeSnapshot(ctx, key, readSearchDemo)
+		if err != nil {
+			return err
+		}
+		// When the full recording is needed, prepare the smaller utility
+		// response in the same decode pass for subsequent searches.
+		if compact || (key.job != nil && a.searchCache.find(key, true) == nil) {
+			sparse := *d
+			sparse.Frames = searchUtilityFrames(d)
+			sparse.Damage, sparse.Shots = nil, nil
+			var small bytes.Buffer
+			if err := encodeSearchProjection(ctx, &small, &sparse); err != nil {
+				return err
+			}
+			a.searchCache.store(key, true, small.Bytes(), searchCacheLimit)
+			if compact {
+				payload = small.Bytes()
+				return nil
+			}
+		}
+		var full bytes.Buffer
+		if err := encodeSearchProjection(ctx, &full, d); err != nil {
+			return err
+		}
+		payload = full.Bytes()
+		a.searchCache.store(key, false, payload, searchCacheLimit)
+		return nil
 	})
 	if err != nil {
 		writeInsightsError(w, err)
@@ -250,10 +318,10 @@ func (a *app) searchProjection(w http.ResponseWriter, r *http.Request) {
 	}
 	if acceptsGzip(r.Header.Get("Accept-Encoding")) {
 		w.Header().Set("Content-Encoding", "gzip")
-		_, _ = body.WriteTo(w)
+		_, _ = w.Write(payload)
 		return
 	}
-	gz, err := gzip.NewReader(&body)
+	gz, err := gzip.NewReader(bytes.NewReader(payload))
 	if err != nil {
 		writeInsightsError(w, err)
 		return
