@@ -1,3 +1,9 @@
+## v4.17.0 · 回放绘图与空白战术板
+
+- 在比赛回放里点「绘图」标注当前回合，或在首页点「选择地图绘图」直接打开空白战术板。支持多色手绘、直线、手绘箭头、直线箭头、六种道具、交火和死亡标记。
+- 回放按比赛、回合与楼层保存标记，空白战术板按地图和楼层保存。标记在本次页面内有效，刷新或关闭页面后清除。
+- Choose **Draw** during a replay or **Draw on a map** without a demo. Draw lines and arrows, place utility and combat markers, and undo or redo edits. Each round, blank map and floor keeps its own drawings until you reload or close the page.
+
 ## v4.16.1 · 固定回放中的姓名和枪械
 
 - 2D 回放中，姓名固定在人物圆点正上方，枪械图标固定在姓名上方。多人交叉或重叠时，两行标签随各自选手移动，保持原有尺寸和透明度。

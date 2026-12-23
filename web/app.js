@@ -16,7 +16,12 @@
   let lastTime = 0;
   state.selectedId = null;
   state.utilityId = null;
-  const radar = window.ReplayRadar.create({ canvas, getState: () => state, onSelect: selectPlayer, onUtilitySelect: selectUtility });
+  const drawing = window.TacticBoard?.create({
+    replay: state, readMap, currentRound, getRadar: () => radar, pause: () => setPlaying(false)
+  });
+  const radar = window.ReplayRadar.create({
+    canvas, drawing, getState: () => drawing?.board || state, onSelect: selectPlayer, onUtilitySelect: selectUtility
+  });
 
   function selectPlayer(id) {
     state.selectedId = id ? String(id) : null;
@@ -68,6 +73,7 @@
   function clearError() { $('error-box').hidden = true; }
   function setLoading(loading, message = '', progress = 0) {
     state.loading = loading;
+    drawing?.updateAvailability();
     $('loading-state').hidden = !loading;
     $('empty-state').hidden = loading || !!state.data;
     $('loading-message').textContent = message;
@@ -87,6 +93,7 @@
     try { await fetch(`/api/demos/${encodeURIComponent(id)}`, { method: 'DELETE' }); } catch { /* The server may already have stopped. */ }
   }
   function beginRequest() {
+    drawing?.close();
     const generation = ++state.generation;
     state.controller?.abort();
     state.controller = new AbortController();
@@ -335,22 +342,27 @@
     const extent = Math.max(maxX - minX, maxY - minY, 1000) * 1.15;
     state.bounds = { x: (minX + maxX) / 2 - extent / 2, y: (minY + maxY) / 2 + extent / 2, scale: extent / 1024 };
   }
-  async function loadMap(mapName, generation, signal) {
-    const loadNumber = ++state.mapLoad;
+  async function readMap(mapName, signal) {
     const loadImage = (src) => new Promise((resolve) => {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
       img.src = src;
     });
+    const map = await json(await fetch(`/api/maps/${encodeURIComponent(mapName || 'unknown')}`, { signal }));
+    if (!finite(map.posX) || !finite(map.posY) || !(map.scale > 0) || !map.radar) throw new Error('地图坐标不可用');
+    const [upper, lower] = await Promise.all([loadImage(map.radar), map.lowerRadar ? loadImage(map.lowerRadar) : Promise.resolve(null)]);
+    if (!upper) throw new Error('底图读取失败');
+    return { map, images: { upper, lower } };
+  }
+  async function loadMap(mapName, generation, signal) {
+    const loadNumber = ++state.mapLoad;
     try {
-      const map = await json(await fetch(`/api/maps/${encodeURIComponent(mapName || 'unknown')}`, { signal }));
-      if (!finite(map.posX) || !finite(map.posY) || !(map.scale > 0) || !map.radar) throw new Error('地图坐标不可用');
-      const [upper, lower] = await Promise.all([loadImage(map.radar), map.lowerRadar ? loadImage(map.lowerRadar) : Promise.resolve(null)]);
+      const { map, images } = await readMap(mapName, signal);
       if (generation !== state.generation || loadNumber !== state.mapLoad) return;
-      if (!upper) throw new Error('底图读取失败');
       state.map = map;
-      state.images = { upper, lower };
+      state.images = images;
+      const lower = images.lower;
       $('map-name').textContent = map.displayName || mapName;
       $('floor-select').hidden = !lower;
       $('map-note').textContent = lower ? '滚轮缩放 · 拖动平移 · 另一楼层淡化 · 道具效果为示意' : '滚轮缩放 · 拖动平移 · 点击选中（重叠可循环）· 道具效果为示意';
@@ -468,6 +480,7 @@
   $('utility-filter')?.addEventListener('change', () => updateUI(true));
   window.addEventListener('replay-icons-ready', () => {updateUI(true);draw();});
   window.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || drawing?.board) return;
     if (!state.data || state.loading || $('replay-library').open || event.ctrlKey || event.metaKey || event.altKey || event.target.closest('input, select, textarea, button, a, [contenteditable="true"]')) return;
     if (event.code === 'Space') {event.preventDefault();setPlaying(!state.playing);updateUI(true);}
     else if (event.code === 'ArrowLeft') {event.preventDefault();seek(state.t - 5);}

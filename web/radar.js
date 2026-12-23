@@ -16,7 +16,7 @@
     grenade: { name: '道具', color: '#c5d1c8' }
   };
   const validPoint = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
-  function create({ canvas, getState, onSelect, onUtilitySelect }) {
+  function create({ canvas, getState, onSelect, onUtilitySelect, drawing }) {
     const ctx = canvas.getContext('2d');
     let width = 800, height = 600, zoom = 1, camera = { x: 512, y: 512 };
     let imageKey = null, extent = { x: 0, y: 0, w: 1024, h: 1024 };
@@ -62,13 +62,17 @@
       if (maxX > minX && maxY > minY) extent = { x: Math.max(0, minX - 18), y: Math.max(0, minY - 18), w: maxX - minX + 36, h: maxY - minY + 36 };
     }
     function reset() {
+      cancelPointer();
       imageKey = getState().images.upper; autoExtent();
       camera = { x: extent.x + extent.w / 2, y: extent.y + extent.h / 2 }; zoom = 1;
       tooltip.hidden = true; hoveredId = null; hoverPoint = null; updateZoom();
     }
-    function updateZoom() { if ($('zoom-label')) $('zoom-label').textContent = `${Math.round(zoom * 100)}%`; }
+    function updateZoom() {
+      const label = $(getState().board ? 'board-zoom-reset' : 'zoom-label');
+      if (label) label.textContent = `${Math.round(zoom * 100)}%`;
+    }
     function zoomAt(factor, anchor = { x: width / 2, y: height / 2 }) {
-      if (!getState().data) return;
+      if (!hasMap() || pointer) return;
       const before = transform().inverse(anchor); zoom = clamp(zoom * factor, 1, 8);
       const after = transform().inverse(anchor); camera.x += before.x - after.x; camera.y += before.y - after.y;
       if (zoom === 1) camera = { x: extent.x + extent.w / 2, y: extent.y + extent.h / 2 };
@@ -411,13 +415,14 @@
     function draw() {
       if (!width || !height) return;
       const s = getState();ctx.clearRect(0, 0, width, height);ctx.fillStyle = '#1d1d1d';ctx.fillRect(0, 0, width, height);
-      if (!s.data) return;
+      if (s.loading || (!s.data && !s.board)) return;
       if (lastDrawTime !== null && (s.t < lastDrawTime || s.t-lastDrawTime > .75)) {tooltip.hidden = true;hoveredId = null;hoverPoint = null;}
       lastDrawTime = s.t;
       if (imageKey !== s.images.upper) reset();
-      const tr = transform(), frame = s.data.frames[s.frameIndex];if (!frame) return;
+      const tr = transform();
       hitTargets = [];labelTargets = [];
-      const image = s.images[$('floor-select').value] || s.images.upper;
+      const floor = s.board ? s.floor || 'upper' : $('floor-select').value;
+      const image = s.images[floor] || s.images.upper;
       if (image) {ctx.save();ctx.filter = 'grayscale(1) brightness(.68)';ctx.drawImage(image, tr.left, tr.top, 1024 * tr.scale, 1024 * tr.scale);ctx.restore();}
       else {
         ctx.strokeStyle = '#2b3739';ctx.lineWidth = 1;ctx.beginPath();
@@ -426,10 +431,16 @@
         for (let y = tr.top % gap; y < height; y += gap) {ctx.moveTo(0, y);ctx.lineTo(width, y);}
         ctx.stroke();
       }
-      if ($('show-trails').checked) drawTrails(tr, frame);
-      drawUtilities(tr, frame);drawKills(tr, frame);drawShots(tr, frame);drawBomb(tr, frame);
-      drawPlayers(tr);
-      if (hoverPoint && !pointer) showTooltip(hoverPoint);
+      if (!s.board) {
+        const frame = s.data.frames[s.frameIndex];
+        if (!frame) return;
+        if ($('show-trails').checked) drawTrails(tr, frame);
+        drawUtilities(tr, frame);drawKills(tr, frame);drawShots(tr, frame);drawBomb(tr, frame);
+        drawPlayers(tr);
+        if (hoverPoint && !pointer && !painting()) showTooltip(hoverPoint);
+      }
+      drawing?.syncScope?.(s, floor);
+      drawing?.ink.draw(ctx, tr);
     }
     function eventPoint(e) { const r = canvas.getBoundingClientRect();return { x: e.clientX - r.left, y: e.clientY - r.top }; }
     function nearby(p) { return hitTargets.filter(h => Math.hypot(h.x - p.x, h.y - p.y) <= h.radius).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)); }
@@ -447,19 +458,62 @@
       if (hits.length > 1) {const note = document.createElement('small');note.textContent = '多人位置重叠。重复点击人物圆点可切换选手。';tooltip.append(note);}
       tooltip.hidden = false;tooltip.style.left = `${clamp(p.x + 14, 8, Math.max(8, width - 300))}px`;tooltip.style.top = `${clamp(p.y + 18, 8, Math.max(8, height - tooltip.offsetHeight - 10))}px`;
     }
-    canvas.addEventListener('wheel', e => {if (!getState().data) return;e.preventDefault();zoomAt(Math.exp(-e.deltaY * .0015), eventPoint(e));tooltip.hidden = true;}, { passive: false });
-    canvas.addEventListener('pointerdown', e => {if (!getState().data || e.button !== 0) return;pointer = { ...eventPoint(e), cx: camera.x, cy: camera.y, id: e.pointerId };dragging = false;canvas.setPointerCapture(e.pointerId);});
-    canvas.addEventListener('pointermove', e => {
+    function hasMap() {
+      const s = getState();
+      return (s.data || s.board) && !s.loading;
+    }
+    function painting() { return drawing && drawing.tool !== 'pan'; }
+    function cancelPointer() {
+      const active = pointer;
+      pointer = null;
+      dragging = false;
+      if (active?.drawing) drawing.ink.cancel();
+      if (active && canvas.hasPointerCapture(active.id)) canvas.releasePointerCapture(active.id);
+      tooltip.hidden = true;
+      hoveredId = hoverPoint = null;
+      canvas.style.cursor = painting() ? 'crosshair' : 'grab';
+    }
+    canvas.addEventListener('wheel', e => {
+      if (!hasMap()) return;
+      e.preventDefault();
+      zoomAt(Math.exp(-e.deltaY * .0015), eventPoint(e));
+      tooltip.hidden = true;
+    }, { passive: false });
+    canvas.addEventListener('pointerdown', e => {
+      if (!hasMap() || pointer || e.button !== 0) return;
       const p = eventPoint(e);
-      if (pointer) {
+      pointer = { ...p, cx: camera.x, cy: camera.y, id: e.pointerId, drawing: painting() };
+      dragging = false;
+      canvas.setPointerCapture(e.pointerId);
+      if (pointer.drawing) {
+        tooltip.hidden = true;
+        hoveredId = hoverPoint = null;
+        const tr = transform();
+        drawing.ink.begin(drawing.tool, drawing.color, tr.inverse(p), tr.scale);
+        draw();
+      }
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (pointer && pointer.id !== e.pointerId) return;
+      const p = eventPoint(e);
+      if (pointer?.drawing) {
+        const tr = transform();
+        drawing.ink.move(tr.inverse(p), tr.scale);
+      } else if (pointer) {
         const dx = p.x - pointer.x, dy = p.y - pointer.y;
         if (Math.hypot(dx, dy) > 4) dragging = true;
         if (dragging) {const scale = transform().scale;camera.x = pointer.cx - dx / scale;camera.y = pointer.cy - dy / scale;tooltip.hidden = true;canvas.style.cursor = 'grabbing';draw();}
+      } else if (painting() || getState().board) {
+        canvas.style.cursor = painting() ? 'crosshair' : 'grab';
       } else {hoverPoint = p;canvas.style.cursor = labelAt(p) || nearby(p).length ? 'pointer' : 'grab';showTooltip(p);}
     });
     canvas.addEventListener('pointerup', e => {
-      if (!pointer) return;
-      if (!dragging) {
+      if (!pointer || pointer.id !== e.pointerId) return;
+      if (pointer.drawing) {
+        const tr = transform();
+        drawing.ink.end(tr.inverse(eventPoint(e)), tr.scale);
+        draw();
+      } else if (!dragging && !getState().board) {
         const p = eventPoint(e), s = getState(), label = labelAt(p), hits = nearby(p);
         const current = hits.findIndex(h => h.kind === 'player' ? String(h.data.id) === s.selectedId : h.data.id === s.utilityId);
         const next = hits[(current + 1) % hits.length];
@@ -468,17 +522,19 @@
         else if (next) onUtilitySelect(next.data.id);
         else onSelect(null);
       }
-      pointer = null;dragging = false;canvas.style.cursor = 'grab';
+      pointer = null;dragging = false;canvas.style.cursor = painting() ? 'crosshair' : 'grab';
       if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     });
-    canvas.addEventListener('pointercancel', () => { pointer = null;dragging = false; });
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      canvas.addEventListener(type, e => { if (pointer?.id === e.pointerId) cancelPointer(); });
+    }
     canvas.addEventListener('pointerleave', () => {tooltip.hidden = true;hoveredId = null;hoverPoint = null;});
-    canvas.addEventListener('dblclick', e => zoomAt(1.7, eventPoint(e)));
+    canvas.addEventListener('dblclick', e => { if (!painting()) zoomAt(1.7, eventPoint(e)); });
     canvas.addEventListener('keydown', e => {if (e.key === '+' || e.key === '=') zoomAt(1.25);else if (e.key === '-') zoomAt(.8);else if (e.key === '0') reset();else return;e.preventDefault();});
     $('zoom-in')?.addEventListener('click', () => zoomAt(1.3));
     $('zoom-out')?.addEventListener('click', () => zoomAt(1 / 1.3));
     $('zoom-reset')?.addEventListener('click', () => {reset();draw();});
-    return { draw, resize, reset, revealPlayer, focusUtility };
+    return { draw, resize, reset, zoomAt, cancelPointer, revealPlayer, focusUtility };
   }
   window.ReplayRadar = { create };
 })();
