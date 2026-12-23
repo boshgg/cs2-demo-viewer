@@ -72,6 +72,18 @@ test('offline worker parses a local recording using only same-directory runtime 
     assert.equal(result.map, replay.map);
     assert.ok(result.movementVersion >= 1);
     assert.equal(result.movementVersion, replay.movementVersion);
+    // The same browser-only data must be searchable without another request.
+    const engine = require('../web/search-engine.js');
+    const searchQuery = require('../web/search-query.js');
+    const areas = require('../web/search-areas.js');
+    const source = searchQuery.catalog([analysis], areas, true);
+    const found = engine.search(replay, {kind:'position'}, {limit:1}).hits[0];
+    assert.ok(found);
+    const person = source.player.find(p => p.value === found.player ||
+      p.value === 'demo:' + analysis.id + ':player:' + found.player);
+    assert.ok(person);
+    const filters = searchQuery.compile({player:person,kind:source.kind.find(k=>k.value==='position')},analysis);
+    assert.equal(engine.search(replay,filters).hits[0].player,found.player);
     const movementCounts = new Map();
     for (const frame of replay.frames) {
       for (const player of frame.players) {

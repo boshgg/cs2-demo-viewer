@@ -209,6 +209,8 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("GET /api/demos/{id}/native-file", a.nativeReplayFile)
 	mux.HandleFunc("GET /api/demos/{id}/analysis", a.analysisResult)
 	mux.HandleFunc("GET /api/demos/{id}/statistics", a.statisticsResult)
+	mux.HandleFunc("GET /api/demos/{id}/search", a.searchProjection)
+	mux.HandleFunc("GET /api/sample/search", a.searchProjection)
 	mux.HandleFunc("POST /api/demos/{id}/tactics", a.tacticalSearch)
 	mux.HandleFunc("POST /api/sample/tactics", a.tacticalSearch)
 	mux.HandleFunc("GET /api/analyses", a.analyses)

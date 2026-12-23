@@ -42,6 +42,14 @@ pixelY = (posY - worldY) / scale
 
 上下层共享 X/Y 标定；`lowerMaxZ` 来自原表 `verticalsections.lower.AltitudeMax`，等于阈值时归上层。
 
+## 搜索用的区域名称
+
+`web/search-areas.js` 为上述 10 张地图整理了 286 个双语报点。Mirage、Inferno、Dust II、Cache、Nuke、Ancient 和 Anubis 的部分中文名称和参考坐标来自 [BoshGG 道具雷达](https://boshgg.com/) 的公开落点及站位。按百分比标记的位置乘以 10.24 即为雷达像素。其余位置与 Train、Vertigo、Overpass 的点位根据内置雷达人工标注。搜索在本地运行，不依赖网站接口。
+
+每个报点可有多个参考位置。查找时先投影到雷达，按上表判断楼层，再在该层 74 像素半径内取最近的参考位置。少量单层底图上的重叠通路另按高度区分，如 Mirage 的下水道与黑屋。地图未知、坐标无效、超出范围或分层图缺失高度且上下层对应不同区域时，不给出点位名。
+
+区域属于近似划分，交界、隔墙、高空爆闪和跨层附近都可能与队员实际报点不同。地图更新时须同时核对底图、投影参数与参考位置，运行 `node --test tests/search-areas.test.cjs` 检查代表点。
+
 ## 版本与归属
 
 雷达图只对应上述固定游戏版本。旧 Demo、未来更新或创意工坊重制地图可能与底图不完全一致；查看器不按 Demo 构建版本自动选择历史雷达。未列入 manifest 的地图应使用自适应坐标网格，避免套用不匹配的底图。

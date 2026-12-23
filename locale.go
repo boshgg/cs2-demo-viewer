@@ -88,6 +88,11 @@ func newViewerLocale(assets fs.FS) viewerLocale {
 }
 
 func (l viewerLocale) source(name, value string) string {
+	// Search accepts both languages at once, including bilingual callout data.
+	// Translating the vocabulary itself would destroy aliases on the English page.
+	if strings.HasPrefix(name, "search-") {
+		return value
+	}
 	domain := "replay"
 	switch {
 	case strings.Contains(name, "insights"):

@@ -22,6 +22,17 @@
   const radar = window.ReplayRadar.create({
     canvas, drawing, getState: () => drawing?.board || state, onSelect: selectPlayer, onUtilitySelect: selectUtility
   });
+  const search = window.MatchSearch?.mount({
+    scope: () => ({ map: state.data?.map, demos: !state.loading && state.data ? [state.data] : [] }),
+    jump(hit) {
+      if (state.loading || !state.data) return;
+      if (new URL(location.href).searchParams.has('clip')) clipPlayer?.close();
+      setPlaying(false);
+      seek(hit.t);
+      if (hit.utilityId) selectUtility(hit.utilityId);
+      else selectPlayer(hit.player);
+    }
+  });
 
   function selectPlayer(id) {
     state.selectedId = id ? String(id) : null;
@@ -73,6 +84,7 @@
   function clearError() { $('error-box').hidden = true; }
   function setLoading(loading, message = '', progress = 0) {
     state.loading = loading;
+    search?.refresh();
     drawing?.updateAvailability();
     $('loading-state').hidden = !loading;
     $('empty-state').hidden = loading || !!state.data;
@@ -111,6 +123,7 @@
     if (url.searchParams.has('clip')) { clipPlayer?.close(); url.searchParams.delete('clip'); }
     url.searchParams.delete('t');
     url.searchParams.delete('utility');
+    url.searchParams.delete('focusPlayer');
     url.searchParams.delete('round');
     if (id) url.searchParams.set('demo', id);
     else url.searchParams.delete('demo');
@@ -224,6 +237,7 @@
     if (round && (time === null || time < round.start || time > round.end)) time = round.start;
     if (time !== null) seek(time);
     if (utility) selectUtility(utility.id);
+    else if (state.players.has(params.get('focusPlayer'))) selectPlayer(params.get('focusPlayer'));
     if (params.has('clip')) clipPlayer?.ready(params.get('demo'));
   }
   async function restoreDemo(id) {

@@ -240,6 +240,17 @@
   }
   function sendWorkerRequest(job) { workerBusy = true; state.worker.postMessage(job); }
   function currentDemos() { return [...state.demos.values()].filter(d => d.map === state.map && (!state.selectedDemos || state.selectedDemos.has(d.id))); }
+  const search = window.MatchSearch?.mount({
+    teamIdentity: (d,t) => ({
+      key: core.teamKey(d.id,t.id,state.aliases),
+      name: state.aliases[`${d.id}|${t.id}`] || state.aliases[t.id] || teamDisplayName(t)
+    }),
+    scope: () => ({
+      map: state.map,
+      aliases: JSON.stringify(state.aliases),
+      demos: [...state.demos.values()].filter(d => !state.selectedDemos || state.selectedDemos.has(d.id))
+    })
+  });
   function currentFilter() {
     const filter = { map: state.map, demoIds: state.selectedDemos && [...state.selectedDemos], teamIds: state.selectedTeams && [...state.selectedTeams], playerIds: state.selectedPlayers && [...state.selectedPlayers], sides: $('analysis-side').value === 'all' ? [2, 3] : [Number($('analysis-side').value)], floor: $('analysis-floor').value, lowerMaxZ: state.mapInfo?.lowerMaxZ, teamAliases: { ...state.aliases }, utilityType: $('analysis-utility-type').value, utilityTime: $('analysis-utility-time').value };
     filter.movementTime = state.movementTime;
@@ -284,6 +295,7 @@
   }
   function updateWorkerData() { pausePlayback('已暂停：比赛数据已更新。'); state.worker?.postMessage({ type: 'datasets', datasets: [...state.demos.values()] }); }
   function requestAnalysis(options = {}) {
+    if (!options.movementOnly) search?.refresh();
     if (!options.autoplay) pausePlayback('已暂停：筛选已更新。');
     clearTimeout(movementTimer); movementTimer = null;
     if (!options.movementOnly || !state.map) {

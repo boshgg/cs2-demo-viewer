@@ -83,7 +83,7 @@ func TestHostedPublicLibraryAndOwnerControls(t *testing.T) {
 			want = http.StatusNotFound
 		}
 		base := "/api/demos/" + demo.ID
-		for _, suffix := range []string{"", "/status", "/analysis", "/statistics"} {
+		for _, suffix := range []string{"", "/status", "/analysis", "/statistics", "/search"} {
 			if res := do("GET", base+suffix, ""); res.Code != want || strings.Contains(res.Body.String(), "private-detail") {
 				t.Fatalf("GET %s%s = %d, want %d", base, suffix, res.Code, want)
 			}

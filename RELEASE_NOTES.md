@@ -1,3 +1,9 @@
+## v4.18.0 · 回放与跨地图搜索
+
+- 在 2D 回放和地图分析中组合搜索选手、战队、道具、落点、出手点、站位、状态、武器、时间、阵营和胜负。支持中英文联想、筛选表单、条件标签和回合跳转。
+- 支持当前地图或全部已选地图，10 张地图共 286 个中英文区域。位置按雷达和楼层近似归类，跨图搜索按各图的实际点位分别匹配。
+- Search replays and selected maps with autocomplete, filters and direct jumps to the matching round. Combine player names, utility, callouts, movement, weapons and time. Browser-local recordings stay on the device.
+
 ## v4.17.0 · 回放绘图与空白战术板
 
 - 在比赛回放里点「绘图」标注当前回合，或在首页点「选择地图绘图」直接打开空白战术板。支持多色手绘、直线、手绘箭头、直线箭头、六种道具、交火和死亡标记。
