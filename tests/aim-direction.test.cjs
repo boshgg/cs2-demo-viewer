@@ -39,6 +39,7 @@ function scene(players, width = 800) {
   };
   const window = {devicePixelRatio:2};
   vm.runInNewContext(read('player-movement.js'), {window});
+  vm.runInNewContext(read('map-gestures.js'), {window});
   vm.runInNewContext(read('radar.js'), {window, document});
   const canvas = {
     parentElement:{append() {}}, style:{}, getContext:() => ctx,

@@ -379,7 +379,9 @@
       const lower = images.lower;
       $('map-name').textContent = map.displayName || mapName;
       $('floor-select').hidden = !lower;
-      $('map-note').textContent = lower ? '滚轮缩放 · 拖动平移 · 另一楼层淡化 · 道具效果为示意' : '滚轮缩放 · 拖动平移 · 点击选中（重叠可循环）· 道具效果为示意';
+      const gestureHint = window.ReplayTouchScreen || window.navigator?.maxTouchPoints > 0
+        ? '单指平移 · 双指缩放' : '拖动平移 · 滚轮缩放';
+      $('map-note').textContent = gestureHint + (lower ? ' · 另一楼层淡化 · 道具效果为示意' : ' · 点击选中（重叠可循环）· 道具效果为示意');
     } catch {
       if (generation !== state.generation || loadNumber !== state.mapLoad) return;
       state.map = null;

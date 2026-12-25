@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(require.resolve('../web/radar.js'), 'utf8');
 
-function mountRadar({ board = true } = {}) {
+function mountRadar({ board = true, touchScreen = false } = {}) {
   const rect = { width: 375, height: 420, left: 16, top: 133 };
   const state = {
     board, map: { posX: -1000, posY: 2300, scale: 4 },
@@ -51,7 +51,8 @@ function mountRadar({ board = true } = {}) {
       draw(context, tr) { assert.equal(context, ctx); view.transform = tr; }
     }
   };
-  const window = { devicePixelRatio: 2 };
+  const window = { devicePixelRatio: 2, ReplayTouchScreen: touchScreen };
+  vm.runInNewContext(fs.readFileSync(require.resolve('../web/map-gestures.js'), 'utf8'), { window });
   vm.runInNewContext(source, { window, document });
   const radar = window.ReplayRadar.create({
     canvas, getState: () => state, drawing,
@@ -59,11 +60,11 @@ function mountRadar({ board = true } = {}) {
   });
   radar.resize();
   calls.length = 0;
-  function send(type, x, y, pointerId = 1) {
+  function send(type, x, y, pointerId = 1, options = {}) {
     if (type === 'lostpointercapture' || type === 'pointercancel') captured.delete(pointerId);
     events.get(type)({
       pointerId, isPrimary: pointerId === 1, pointerType: 'touch', button: 0,
-      clientX: rect.left + x, clientY: rect.top + y, preventDefault() {}, deltaY: -330
+      clientX: rect.left + x, clientY: rect.top + y, preventDefault() {}, deltaY: -330, ...options
     });
   }
   return { radar, rect, state, view, calls, send, drawing, selected, captured };
@@ -177,4 +178,88 @@ test('replay markers accept stamps without selecting a player and return to norm
   send('pointerup', x, y);
   assert.deepEqual(selected, ['alice']);
   assert.deepEqual(calls.map(c => c.name), ['begin', 'end']);
+});
+
+test('one finger pans, two pinch around their moving midpoint, either finger can resume panning', () => {
+  for (const lift of [1, 2]) {
+    const { view, send, drawing, selected, captured } = mountRadar({ board: false });
+    drawing.tool = 'pan';
+    const start = view.map;
+    send('pointerdown', 75, 80);
+    send('pointermove', 100, 110);
+    close(view.map.width, start.width);
+    close(view.map.left, start.left + 25);
+    close(view.map.top, start.top + 30);
+    const before = view.map;
+    send('pointerdown', 200, 110, 2);
+    send('pointermove', 300, 110, 2);
+    close(view.map.width, before.width * 2);
+    close(view.map.left, 200 + (before.left - 150) * 2);
+    close(view.map.top, 110 + (before.top - 110) * 2);
+    const zoomed = view.map;
+    send('wheel', 200, 110, 1, { ctrlKey: true });
+    send('pointerdown', 120, 120, 3);
+    send('pointermove', 220, 150, 3);
+    assert.deepEqual(view.map, zoomed);
+    send('pointerup', lift === 1 ? 100 : 300, 110, lift);
+    send('lostpointercapture', 0, 0, lift);
+    const x = lift === 1 ? 300 : 100;
+    send('pointermove', x - 15, 132, 3 - lift);
+    close(view.map.width, zoomed.width);
+    close(view.map.left, zoomed.left - 15);
+    close(view.map.top, zoomed.top + 22);
+    send('pointerup', x - 15, 132, 3 - lift);
+    assert.equal(captured.size, 0);
+    assert.deepEqual(selected, []);
+  }
+});
+
+test('interrupted pinch releases both captures without leaving the next tap stuck', () => {
+  for (const type of ['pointercancel', 'lostpointercapture']) {
+    const { send, drawing, selected, captured, rect } = mountRadar({ board: false });
+    drawing.tool = 'pan';
+    send('pointerdown', 100, 100);
+    send('pointerdown', 200, 100, 2);
+    send(type, 200, 100, 2);
+    assert.equal(captured.size, 0);
+    send('pointerup', 100, 100);
+    send('pointerdown', rect.width / 2, rect.height / 2);
+    send('pointerup', rect.width / 2, rect.height / 2);
+    assert.deepEqual(selected, ['alice']);
+  }
+});
+
+test('macOS touchscreen scroll translation pans on both axes and browser pinch zooms the map', () => {
+  const { send, drawing, view, selected } = mountRadar({ board: false, touchScreen: true });
+  drawing.tool = 'pan';
+  const before = view.map, mouse = { pointerType: 'mouse' };
+  send('pointerdown', 140, 120, 1, mouse);
+  for (let i = 0; i < 3; i++) send('wheel', 140, 120, 1, { deltaX: -6, deltaY: 9 });
+  send('pointerup', 140, 120, 1, mouse);
+  close(view.map.width, before.width);
+  close(view.map.left, before.left + 18);
+  close(view.map.top, before.top - 27);
+  assert.deepEqual(selected, []);
+  const after = view.map;
+  send('wheel', 140, 120, 1, { ctrlKey: true, deltaY: -100 * Math.log(2) });
+  close(view.map.width, before.width * 2);
+  close(view.map.left, 140 + (after.left - 140) * 2);
+  close(view.map.top, 120 + (after.top - 120) * 2);
+});
+
+test('Safari gesture scale is cumulative and simultaneous wheel events do not double-zoom', () => {
+  const { send, view, drawing } = mountRadar({ touchScreen: true });
+  drawing.tool = 'pan';
+  const start = view.map.width;
+  send('gesturestart', 80, 85, 1, { scale: 1 });
+  send('gesturechange', 80, 85, 1, { scale: 1.4 });
+  send('wheel', 80, 85, 1, { ctrlKey: true, deltaY: -40 });
+  send('gesturechange', 80, 85, 1, { scale: 2 });
+  close(view.map.width, start * 2);
+  send('gesturechange', 80, 85, 1, { scale: 1.25 });
+  send('gestureend', 80, 85);
+  close(view.map.width, start * 1.25);
+  const after = view.map;
+  send('wheel', 80, 85, 1, { deltaY: 18 });
+  close(view.map.top, after.top - 18);
 });

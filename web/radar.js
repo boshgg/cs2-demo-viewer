@@ -20,13 +20,12 @@
     const ctx = canvas.getContext('2d');
     let width = 800, height = 600, zoom = 1, camera = { x: 512, y: 512 };
     let imageKey = null, extent = { x: 0, y: 0, w: 1024, h: 1024 };
-    let pointer = null, dragging = false, hoveredId = null, hoverPoint = null, hitTargets = [], labelTargets = [], lastDrawTime = null;
+    let hoveredId = null, hoverPoint = null, hitTargets = [], labelTargets = [], lastDrawTime = null;
     const tooltip = document.createElement('div');
     tooltip.className = 'radar-tooltip'; tooltip.hidden = true;
     canvas.parentElement.append(tooltip);
     canvas.tabIndex = 0;
-    canvas.setAttribute('aria-label', '战术地图：滚轮缩放，拖动平移，点击人物查看详情；加减键缩放，0 复位');
-    canvas.style.touchAction = 'none';
+    canvas.setAttribute('aria-label', '战术地图：单指拖动平移，双指捏合或滚轮缩放，点击人物查看详情；加减键缩放，0 复位');
 
     function meta() {
       const s = getState();
@@ -72,10 +71,18 @@
       if (label) label.textContent = `${Math.round(zoom * 100)}%`;
     }
     function zoomAt(factor, anchor = { x: width / 2, y: height / 2 }) {
-      if (!hasMap() || pointer) return;
-      const before = transform().inverse(anchor); zoom = clamp(zoom * factor, 1, 8);
-      const after = transform().inverse(anchor); camera.x += before.x - after.x; camera.y += before.y - after.y;
-      if (zoom === 1) camera = { x: extent.x + extent.w / 2, y: extent.y + extent.h / 2 };
+      if (!hasMap() || gestures.active) return;
+      navigate(factor, anchor, anchor);
+    }
+    function navigate(factor, from, to) {
+      clearHover();
+      const before = transform().inverse(from);
+      zoom = clamp(zoom * factor, 1, 8);
+      const after = transform().inverse(to);
+      camera.x += before.x - after.x;
+      camera.y += before.y - after.y;
+      if (factor < 1 && zoom === 1) camera = { x: extent.x + extent.w / 2, y: extent.y + extent.h / 2 };
+      if (gestures.active) canvas.style.cursor = 'grabbing';
       updateZoom(); draw();
     }
     function resize() {
@@ -465,7 +472,7 @@
         if ($('show-trails').checked) drawTrails(tr, frame);
         drawUtilities(tr, frame);drawKills(tr, frame);drawShots(tr, frame);drawBomb(tr, frame);
         drawPlayers(markers, radius);
-        if (hoverPoint && !pointer && !painting()) showTooltip(hoverPoint);
+        if (hoverPoint && !gestures.active && !painting()) showTooltip(hoverPoint);
       }
       drawing?.syncScope?.(s, floor);
       drawing?.ink.draw(ctx, tr);
@@ -491,57 +498,36 @@
       return (s.data || s.board) && !s.loading;
     }
     function painting() { return drawing && drawing.tool !== 'pan'; }
-    function cancelPointer() {
-      const active = pointer;
-      pointer = null;
-      dragging = false;
-      if (active?.drawing) drawing.ink.cancel();
-      if (active && canvas.hasPointerCapture(active.id)) canvas.releasePointerCapture(active.id);
+    function clearHover() {
       tooltip.hidden = true;
       hoveredId = hoverPoint = null;
-      canvas.style.cursor = painting() ? 'crosshair' : 'grab';
     }
-    canvas.addEventListener('wheel', e => {
-      if (!hasMap()) return;
-      e.preventDefault();
-      zoomAt(Math.exp(-e.deltaY * .0015), eventPoint(e));
-      tooltip.hidden = true;
-    }, { passive: false });
-    canvas.addEventListener('pointerdown', e => {
-      if (!hasMap() || pointer || e.button !== 0) return;
-      const p = eventPoint(e);
-      pointer = { ...p, cx: camera.x, cy: camera.y, id: e.pointerId, drawing: painting() };
-      dragging = false;
-      canvas.setPointerCapture(e.pointerId);
-      if (pointer.drawing) {
-        tooltip.hidden = true;
-        hoveredId = hoverPoint = null;
+    function cancelPointer() { gestures.cancel(); clearHover(); }
+    const gestures = window.ReplayMapGestures.bind(canvas, {
+      enabled: hasMap, navigate, wheelZoom: delta => Math.exp(-delta * .0015),
+      beginTool(e) {
+        clearHover();
+        if (!painting()) return null;
         const tr = transform();
-        drawing.ink.begin(drawing.tool, drawing.color, tr.inverse(p), tr.scale);
+        drawing.ink.begin(drawing.tool, drawing.color, tr.inverse(eventPoint(e)), tr.scale);
         draw();
-      }
-    });
-    canvas.addEventListener('pointermove', e => {
-      if (pointer && pointer.id !== e.pointerId) return;
-      const p = eventPoint(e);
-      if (pointer?.drawing) {
-        const tr = transform();
-        drawing.ink.move(tr.inverse(p), tr.scale);
-      } else if (pointer) {
-        const dx = p.x - pointer.x, dy = p.y - pointer.y;
-        if (Math.hypot(dx, dy) > 4) dragging = true;
-        if (dragging) {const scale = transform().scale;camera.x = pointer.cx - dx / scale;camera.y = pointer.cy - dy / scale;tooltip.hidden = true;canvas.style.cursor = 'grabbing';draw();}
-      } else if (painting() || getState().board) {
-        canvas.style.cursor = painting() ? 'crosshair' : 'grab';
-      } else {hoverPoint = p;canvas.style.cursor = labelAt(p) || nearby(p).length ? 'pointer' : 'grab';showTooltip(p);}
-    });
-    canvas.addEventListener('pointerup', e => {
-      if (!pointer || pointer.id !== e.pointerId) return;
-      if (pointer.drawing) {
-        const tr = transform();
-        drawing.ink.end(tr.inverse(eventPoint(e)), tr.scale);
-        draw();
-      } else if (!dragging && !getState().board) {
+        return {
+          move(event) { drawing.ink.move(tr.inverse(eventPoint(event)), tr.scale); },
+          end(event) { drawing.ink.end(tr.inverse(eventPoint(event)), tr.scale); draw(); },
+          cancel() { drawing.ink.cancel(); }
+        };
+      },
+      hover(e) {
+        if (painting() || getState().board) {
+          canvas.style.cursor = painting() ? 'crosshair' : 'grab';
+          return;
+        }
+        hoverPoint = eventPoint(e);
+        canvas.style.cursor = labelAt(hoverPoint) || nearby(hoverPoint).length ? 'pointer' : 'grab';
+        showTooltip(hoverPoint);
+      },
+      tap(e) {
+        if (getState().board) return;
         const p = eventPoint(e), s = getState(), label = labelAt(p), hits = nearby(p);
         const current = hits.findIndex(h => h.kind === 'player' ? String(h.data.id) === s.selectedId : h.data.id === s.utilityId);
         const next = hits[(current + 1) % hits.length];
@@ -549,14 +535,10 @@
         else if (next?.kind === 'player') onSelect(String(next.data.id));
         else if (next) onUtilitySelect(next.data.id);
         else onSelect(null);
-      }
-      pointer = null;dragging = false;canvas.style.cursor = painting() ? 'crosshair' : 'grab';
-      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+      },
+      finish() { canvas.style.cursor = painting() ? 'crosshair' : 'grab'; }
     });
-    for (const type of ['pointercancel', 'lostpointercapture']) {
-      canvas.addEventListener(type, e => { if (pointer?.id === e.pointerId) cancelPointer(); });
-    }
-    canvas.addEventListener('pointerleave', () => {tooltip.hidden = true;hoveredId = null;hoverPoint = null;});
+    canvas.addEventListener('pointerleave', clearHover);
     canvas.addEventListener('dblclick', e => { if (!painting()) zoomAt(1.7, eventPoint(e)); });
     canvas.addEventListener('keydown', e => {if (e.key === '+' || e.key === '=') zoomAt(1.25);else if (e.key === '-') zoomAt(.8);else if (e.key === '0') reset();else return;e.preventDefault();});
     $('zoom-in')?.addEventListener('click', () => zoomAt(1.3));

@@ -93,6 +93,7 @@ test('ripples stay centered, follow replay time and distinguish speed and postur
 });
 
 function mountPhoneRadar({ window, document }, state, ctx, onSelect) {
+  vm.runInNewContext(source('map-gestures.js'), { window });
   vm.runInNewContext(source('radar.js'), { window, document });
   const canvas = new Element();
   canvas.parentElement = new Element();
