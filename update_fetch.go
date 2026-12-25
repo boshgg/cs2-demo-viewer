@@ -4,16 +4,21 @@ import (
 	"archive/zip"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"debug/buildinfo"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +34,7 @@ const (
 
 var (
 	errUpdateNetwork   = errors.New("GitHub connection failed")
+	errUpdateTransfer  = fmt.Errorf("%w: transfer interrupted", errUpdateNetwork)
 	errUpdateRateLimit = errors.New("GitHub rate limit reached")
 	errUpdateAsset     = errors.New("no compatible release package")
 	errUpdateInvalid   = errors.New("release verification failed")
@@ -87,14 +93,82 @@ func releaseRedirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-func releaseResponse(ctx context.Context, url string) (*http.Response, error) {
-	client := http.Client{Timeout: 20 * time.Minute, CheckRedirect: releaseRedirect}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+// The proxy is scoped to one update request, never the browser, localhost or
+// other Viewer clients. A non-Mac build keeps Go's normal environment handling.
+type releaseHTTP struct {
+	first    http.RoundTripper
+	fallback func(context.Context) http.RoundTripper
+}
+
+// A large download can take minutes, but a silent connection should not block
+// failover for the whole download timeout. Apply this only to updater sockets.
+type releaseConn struct{ net.Conn }
+
+func (c releaseConn) Read(b []byte) (int, error) {
+	if err := c.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(b)
+}
+
+func macReleaseTransport(proxy func(*http.Request) (*url.URL, error)) *http.Transport {
+	dialer := &net.Dialer{Timeout: 8 * time.Second, KeepAlive: 30 * time.Second}
+	return &http.Transport{
+		Proxy: proxy,
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := dialer.DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			return releaseConn{conn}, nil
+		},
+		ForceAttemptHTTP2:     true,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 15 * time.Second,
+	}
+}
+
+func newReleaseHTTP() releaseHTTP {
+	if runtime.GOOS != "darwin" {
+		return releaseHTTP{}
+	}
+	return releaseHTTP{
+		first: macReleaseTransport(nil),
+		fallback: func(ctx context.Context) http.RoundTripper {
+			proxy := macOSUpdateProxy(ctx)
+			if proxy == nil {
+				return nil
+			}
+			return macReleaseTransport(proxy)
+		},
+	}
+}
+
+// Retry the complete operation, including body reads. Start at the fixed API
+// URL again, never a possibly expired signed redirect or a partial ZIP.
+func (h releaseHTTP) get(ctx context.Context, endpoint string, consume func(*http.Response) error) error {
+	err := releaseAttempt(ctx, h.first, endpoint, consume)
+	if !errors.Is(err, errUpdateTransfer) || h.fallback == nil || ctx.Err() != nil {
+		return err
+	}
+	viaProxy := h.fallback(ctx)
+	if viaProxy == nil || ctx.Err() != nil {
+		return err
+	}
+	return releaseAttempt(ctx, viaProxy, endpoint, consume)
+}
+
+func releaseAttempt(ctx context.Context, transport http.RoundTripper, endpoint string, consume func(*http.Response) error) error {
+	client := http.Client{Transport: transport, Timeout: 20 * time.Minute, CheckRedirect: releaseRedirect}
+	if transport != nil {
+		defer client.CloseIdleConnections()
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, errUpdateInvalid
+		return errUpdateInvalid
 	}
 	req.Header.Set("User-Agent", "cs2-demo-viewer/"+appVersion)
-	if url == viewerLatestURL {
+	if endpoint == viewerLatestURL {
 		client.Timeout = 30 * time.Second
 		req.Header.Set("Accept", "application/vnd.github+json")
 	} else {
@@ -103,34 +177,39 @@ func releaseResponse(ctx context.Context, url string) (*http.Response, error) {
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		if errors.Is(err, errUpdateInvalid) {
-			return nil, errUpdateInvalid
+		var cert *tls.CertificateVerificationError
+		if errors.Is(err, errUpdateInvalid) || errors.As(err, &cert) {
+			return errUpdateInvalid
 		}
-		return nil, errUpdateNetwork // never surface a signed CDN URL
+		return errUpdateTransfer // never surface a signed CDN URL
 	}
-	if res.StatusCode == http.StatusOK {
-		return res, nil
-	}
-	res.Body.Close()
+	defer res.Body.Close()
 	switch res.StatusCode {
+	case http.StatusOK:
+		return consume(res)
 	case http.StatusForbidden, http.StatusTooManyRequests:
-		return nil, errUpdateRateLimit
+		return errUpdateRateLimit
 	case http.StatusNotFound:
-		return nil, errUpdateAsset
+		return errUpdateAsset
+	case http.StatusRequestTimeout, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return errUpdateTransfer
 	default:
-		return nil, errUpdateNetwork
+		return errUpdateNetwork
 	}
 }
 
 func checkViewerRelease(ctx context.Context, current, platform string) (viewerRelease, error) {
-	res, err := releaseResponse(ctx, viewerLatestURL)
+	var raw []byte
+	err := newReleaseHTTP().get(ctx, viewerLatestURL, func(res *http.Response) error {
+		var err error
+		raw, err = io.ReadAll(io.LimitReader(res.Body, maxReleaseJSON+1))
+		if err != nil {
+			return errUpdateTransfer
+		}
+		return nil
+	})
 	if err != nil {
 		return viewerRelease{}, err
-	}
-	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxReleaseJSON+1))
-	if err != nil {
-		return viewerRelease{}, errUpdateNetwork
 	}
 	return parseViewerRelease(raw, current, platform)
 }
@@ -179,16 +258,24 @@ func stageViewerRelease(ctx context.Context, r viewerRelease, dir string, progre
 	if !r.valid() || r.assetID <= 0 {
 		return errUpdateInvalid
 	}
-	// Request only the selected asset ID from the fixed repository API.
-	res, err := releaseResponse(ctx, viewerAssetPrefix+strconv.FormatInt(r.assetID, 10))
-	if err != nil {
-		return err
+	return newReleaseHTTP().download(ctx, r, dir, progress)
+}
+
+func (h releaseHTTP) download(ctx context.Context, r viewerRelease, dir string, progress func(int64)) error {
+	// A retry gets a fresh temporary file. Do not count the same bytes twice.
+	var reported int64
+	report := func(n int64) {
+		if progress != nil && n > reported && n <= r.Size {
+			reported = n
+			progress(n)
+		}
 	}
-	defer res.Body.Close()
-	if res.ContentLength >= 0 && res.ContentLength != r.Size {
-		return errUpdateInvalid
-	}
-	return stageViewerArchive(ctx, r, dir, res.Body, progress)
+	return h.get(ctx, viewerAssetPrefix+strconv.FormatInt(r.assetID, 10), func(res *http.Response) error {
+		if res.ContentLength >= 0 && res.ContentLength != r.Size {
+			return errUpdateInvalid
+		}
+		return stageViewerArchive(ctx, r, dir, res.Body, report)
+	})
 }
 
 // The caller owns a new private directory on the installation volume.
@@ -223,7 +310,7 @@ func stageViewerArchive(ctx context.Context, r viewerRelease, dir string, src io
 			break
 		}
 		if readErr != nil {
-			return errUpdateNetwork
+			return errUpdateTransfer
 		}
 	}
 	if received != r.Size || "sha256:"+hex.EncodeToString(h.Sum(nil)) != r.digest {

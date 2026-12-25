@@ -25,24 +25,30 @@
 | 系统 | 文件名结尾 | 双击启动 |
 | --- | --- | --- |
 | Windows x64 | `windows-amd64.zip` | `Start Viewer.cmd` |
-| Mac（Apple 芯片） | `darwin-arm64.zip` | `Start Viewer.command` |
-| Mac（Intel） | `darwin-amd64.zip` | `Start Viewer.command` |
+| Mac（Apple 芯片） | `darwin-arm64.zip` | `CS2 Demo Viewer.app` |
+| Mac（Intel） | `darwin-amd64.zip` | `CS2 Demo Viewer.app` |
+
+Mac 上双击 **CS2 Demo Viewer.app** 会自动打开浏览器，无需启动终端。点击菜单栏的播放图标可重新打开页面或退出服务。请把启动器和 `bin` 保留在同一目录，如需放到桌面，请在访达里为启动器「制作替身」。若系统提示选择文件夹，请选中包含 `bin` 的解压目录。需要查看日志时仍可使用 `Start Viewer.command`。
+
+旧版通过应用内更新只会更换主程序和版本信息。如需补装启动器，可从对应架构的新版 ZIP 中将 **CS2 Demo Viewer.app** 复制到原来的 `bin` 同级目录，保留原有的录像和数据。
 
 Mac 版使用临时签名，未经 Apple 公证。首次运行可能看到系统提示，请先核实下载来源，参阅 [Apple 的 Mac 应用打开说明](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)。在 CS2 中直接播放回合仍仅支持 Windows。
 
 从 v4.19.0 起，打开本机 Viewer 页面会自动检查 GitHub 最新正式版，同一进程内自动检查间隔为 6 小时。也可随时点顶部 **检查更新**。检查只请求公开发布信息，离线时仍可使用本地功能。网页版随网站升级。
 
-看到 **有新版本** 后，保存临时绘图等尚未保存的内容，点 **立即更新**。程序会下载对应平台的 ZIP，核对 SHA-256、版本、提交和平台，试运行通过后替换主程序并在原端口重启。更新期间保持终端开启。正在解析、扫描或有其他任务时请稍后重试。新程序未能启动时会尝试恢复旧版。原目录中的启动脚本、录像、解析缓存、设置及已保存的 API 密钥均保留。
+Mac 版检查版本和下载更新时先直连 GitHub。连接超时、下载中断或遇到临时网关错误时，Viewer 会读取当时启用的 macOS 系统代理，优先使用安全网页代理（HTTPS），其次使用 SOCKS5，并遵循域名例外列表。每次请求最多重试一次，下载会从头开始。仅使用手动配置的代理，不执行 PAC 脚本，也不更改系统设置。限流、文件缺失或校验失败时不会换用代理。
+
+看到 **有新版本** 后，保存临时绘图等尚未保存的内容，点 **立即更新**。程序会下载对应平台的 ZIP，核对 SHA-256、版本、提交和平台，试运行通过后替换主程序并在原端口重启。更新期间请保持 Viewer 运行。正在解析、扫描或有其他任务时请稍后重试。新程序未能启动时会尝试恢复旧版。原目录中的启动脚本、录像、解析缓存、设置及已保存的 API 密钥均保留。
 
 **首次从 v4.18.1 或更早版本升级** 需要手动安装一次。今后在本地页面更新即可，无需手动下载或解压。
 
-**Local updates** · Extract the complete Windows or Mac ZIP into a writable folder. Open the launcher above and keep its terminal open. Use **Check for updates** and **Update now**. The Viewer restarts on the same port and retains your library. Save temporary drawings first. macOS builds use ad-hoc signatures and are not notarized.
+**Local updates** · Extract the complete Windows or Mac ZIP into a writable folder. On Mac, double-click **CS2 Demo Viewer.app** and use the menu bar play icon to reopen the page or quit. On Windows, keep the launcher window open. Use **Check for updates** and **Update now**. The Viewer restarts on the same port and retains your library. Save temporary drawings first. macOS builds use ad-hoc signatures and are not notarized. The Mac updater connects directly first and retries a failed transfer once through the enabled system HTTPS or SOCKS5 proxy.
 
 **原目录升级：** 关闭该目录正在运行的程序，替换 `bin/cs2-viewer.exe` 与说明文件，保留 `demo`、`data` 和自己的端口启动参数。`demo` 放原始录像；`data` 保存已解析的比赛库，重启时直接恢复。从 v4.0.9 或更早版本升级后，先在原目录启动新版，等待文件夹扫描完成并关闭程序，再重命名整个安装目录。v4.0.10 会把录像来源保存为相对路径，之后整目录移动或改名仍可恢复缓存、分组和原件关联；保持浏览器访问端口不变可继续使用原有筛选偏好。
 
 **从源码构建：** 安装 [Go 1.24 或更高版本](https://go.dev/dl/)，下载或克隆源码后双击 **`Start Viewer.cmd`**。首次启动会编译本地程序，然后打开默认浏览器。也可以先运行 `build.ps1` 编译。
 
-默认优先使用 <http://127.0.0.1:8765>。端口被占用时，会依次尝试 `8766`、`8767` 等后续端口；连续 20 个候选都不可用（或已到 `65535`）时，由系统分配空闲端口。终端会显示实际地址，`-open` 和 **Start Viewer.cmd** 会自动打开这个地址。保持终端窗口开启；使用 **Ctrl+C** 停止服务。再次启动时，若在尝试的端口发现同版本查看器则复用；其他程序或不同版本会被跳过。
+默认优先使用 <http://127.0.0.1:8765>。端口被占用时，会依次尝试 `8766`、`8767` 等后续端口；连续 20 个候选都不可用（或已到 `65535`）时，由系统分配空闲端口。Mac 启动器、**Start Viewer.cmd** 和 `-open` 都会自动打开实际地址。使用命令行脚本时，需保持终端窗口开启，按 **Ctrl+C** 停止服务。再次启动时，若在尝试的端口发现同版本查看器则复用；其他程序或不同版本会被跳过。
 
 `-port` 指定的是首选端口，被占用时同样会自动切换。服务始终仅监听 `127.0.0.1`。浏览器筛选偏好按端口分别保存，切换地址后可能需要重新设置；`demo` 和 `data` 中的录像及解析缓存不受影响。同一 `data` 目录仍只能由一个进程使用，升级时请先关闭使用该目录的旧程序。
 
@@ -287,5 +293,5 @@ go test ./... -count=1
 - `parser_test.go` / `server_test.go`：解析和 HTTP 流程测试。
 - `tests/player-movement.test.cjs`：移动状态特效与人物标签在交叉、重叠、缩放及画布边缘的逐帧测试。
 - `analysis_test.go` / `server_analysis_test.go` / `tests/analysis.test.cjs`：统计口径、身份归属、筛选叠加和道具聚类测试。
-- `release.ps1`、`release-macos.sh` 从干净的已提交源码生成各平台便携包和 SHA-256 文件。
+- `release.ps1`、`release-macos.sh` 从干净的已提交源码生成各平台便携包和 SHA-256 文件。Mac 打包脚本调用 `macos/build-launcher.sh`，解压后验证启动器签名、启动、重复打开和退出。
 - `licenses/`：第三方依赖和图标来源许可；游戏资产归属见 `MAP_SOURCES.md`、`ICON_SOURCES.md`。第三方素材不因本项目公开而改变其原有权利归属。

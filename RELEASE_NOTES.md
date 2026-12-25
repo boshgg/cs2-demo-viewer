@@ -1,3 +1,9 @@
+## macOS 启动器和更新重试
+
+- 将整个便携包解压到可写目录，双击 CS2 Demo Viewer.app。用菜单栏的播放图标重新打开页面或退出，无需终端。旧安装可从新版 ZIP 单独复制启动器到 bin 文件夹旁。
+- 检查版本和下载更新时先直连 GitHub。网络失败时自动通过 macOS 已启用的 HTTPS 或 SOCKS5 代理重试一次，保留原有的更新校验。
+- On Mac, double-click CS2 Demo Viewer.app and use the menu bar play icon to reopen or quit. The updater tries GitHub directly before retrying a failed transfer once through the system HTTPS or SOCKS5 proxy.
+
 ## v4.21.0 · 地图绘图触控适配
 
 - 在回放绘图或空白战术板中选择「平移」，单指拖动地图，双指围绕指间中心缩放。松开一指后可继续拖动。
