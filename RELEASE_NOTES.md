@@ -1,3 +1,9 @@
+## v4.20.0 · 回放瞄准方向
+
+- 2D 回放默认显示每名存活玩家的半透明瞄准扇形。CT 为蓝色，T 为金黄色。人物重叠或被选中时，扇形大小保持稳定。
+- 可在「地图显示设置 → 玩家 → 瞄准方向」中开关。扇形表示水平瞄准朝向，不计算墙体或烟雾遮挡。已有录像无需重新解析。
+- Translucent cones show each living player's aim in blue for CT and gold for T. Toggle Aim direction under Map display settings → Players. Cones show heading only, without wall or smoke checks.
+
 ## v4.19.0 · Windows 和 macOS 联网更新
 
 - 在本地 Viewer 顶部点击「检查更新」。发现新版本后，点击「立即更新」即可下载、校验并重启。保留原端口、录像库、缓存和设置。

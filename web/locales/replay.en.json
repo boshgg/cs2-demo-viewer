@@ -110,6 +110,8 @@
   "下层": "Lower level",
   "玩家": "Players",
   "玩家名称": "Player names",
+  "瞄准方向": "Aim direction",
+  "仅显示瞄准方向，不计算墙体遮挡": "Shows aim direction only. Walls do not block the cone.",
   "当前手持武器": "Active weapon",
   "开火特效": "Gunfire effects",
   "移动轨迹": "Movement trails",

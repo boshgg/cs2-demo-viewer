@@ -288,14 +288,14 @@
       const following = new Map((b.players || []).map(p => [p.id, p]));
       return (a.players || []).map(p => {
         const n = following.get(p.id);
-        if (!n || !p.alive || !n.alive || a.round !== b.round || b.t - a.t > 1 || Math.hypot(n.x - p.x, n.y - p.y) > 400) return p;
-        return { ...p, x: p.x + (n.x - p.x) * f, y: p.y + (n.y - p.y) * f, z: p.z + (n.z - p.z) * f, yaw: p.yaw + (((n.yaw - p.yaw + 540) % 360) - 180) * f };
+        if (!n || n.connected === false || !p.alive || !n.alive || a.round !== b.round || b.t - a.t > 1 || Math.hypot(n.x - p.x, n.y - p.y) > 400) return p;
+        const yaw = Number.isFinite(p.yaw) && Number.isFinite(n.yaw)
+          ? p.yaw + (((n.yaw - p.yaw + 540) % 360) - 180) * f : p.yaw;
+        return { ...p, x: p.x + (n.x - p.x) * f, y: p.y + (n.y - p.y) * f, z: p.z + (n.z - p.z) * f, yaw };
       });
     }
-    function drawPlayers(tr) {
-      const s = getState(), radius = Number($('marker-size')?.value) || 6;
-      const showMovement = $('show-movement').checked;
-      const namesEnabled = $('show-names').checked, gunsEnabled = $('map-guns')?.checked;
+    function playerMarkers(tr, radius) {
+      const s = getState();
       const round = s.data.frames[s.frameIndex].round, deaths = new Map();
       for (const e of s.data.killEvents || []) if (e.round === round && e.t <= s.t && validPoint(e.victimPos)) deaths.set(String(e.victimId), e);
       const players = interpolatedPlayers().map(p => !p.alive && deaths.has(String(p.id)) ? { ...p, ...deaths.get(String(p.id)).victimPos } : p)
@@ -314,7 +314,32 @@
         item.crowded = nearest < radius * 2 + 7;
         item.selected = item.id === s.selectedId || item.id === hoveredId;
         item.dim = otherFloor(item.p);
+        item.aim = item.p.alive && Number.isFinite(item.p.yaw) ? -item.p.yaw * Math.PI / 180 : null;
       }
+      return markers;
+    }
+    function drawAim(markers, scale, radius) {
+      if (!$('show-aim')?.checked) return;
+      // Use map scale and the configured dot size, independent of nearby players.
+      const reach = clamp(75 * scale, Math.max(42, radius * 7), 150);
+      const halfAngle = .30;
+      ctx.save();
+      for (const {p, pos, aim, dim} of markers) {
+        if (aim === null) continue;
+        ctx.fillStyle = p.team === 3 ? '#6bb6ff' : '#ffbf58';
+        ctx.globalAlpha = dim ? .08 : .36;
+        ctx.beginPath();
+        ctx.moveTo(pos.x, pos.y);
+        ctx.arc(pos.x, pos.y, reach, aim - halfAngle, aim + halfAngle);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    function drawPlayers(markers, radius) {
+      const s = getState();
+      const showMovement = $('show-movement').checked;
+      const namesEnabled = $('show-names').checked, gunsEnabled = $('map-guns')?.checked;
       // Keep every marker above the ripples, including when teammates overlap.
       for (const item of markers) {
         const {p, pos, radius:r, selected, dim} = item;
@@ -326,17 +351,17 @@
           ctx.restore();
         }
       }
-      for (const {p, pos, radius:r, crowded, selected, dim} of markers) {
+      for (const {p, pos, radius:r, crowded, selected, dim, aim} of markers) {
         const color = p.team === 3 ? '#529fe8' : '#f0af3f';
         ctx.save();ctx.globalAlpha = dim ? .22 : s.selectedId && !selected ? .5 : 1;
         ctx.translate(pos.x, pos.y);
         if (!p.alive) {
           ctx.strokeStyle = color;ctx.lineWidth = 1;ctx.beginPath();ctx.moveTo(-3, -3);ctx.lineTo(3, 3);ctx.moveTo(3, -3);ctx.lineTo(-3, 3);ctx.stroke();
         } else {
-          const yaw = -(p.yaw || 0) * Math.PI / 180;
-          ctx.rotate(yaw);ctx.fillStyle = color;ctx.globalAlpha *= crowded ? .05 : .15;ctx.beginPath();ctx.moveTo(0, 0);ctx.arc(0, 0, selected ? 25 : crowded ? 10 : 19, -.34, .34);ctx.closePath();ctx.fill();
-          ctx.globalAlpha = dim ? .22 : s.selectedId && !selected ? .5 : 1;
-          ctx.beginPath();ctx.moveTo(r + 1, -1.5);ctx.lineTo(r + (crowded ? 3 : 6), 0);ctx.lineTo(r + 1, 1.5);ctx.closePath();ctx.fill();ctx.rotate(-yaw);
+          if (aim !== null) {
+            ctx.rotate(aim);ctx.fillStyle = color;
+            ctx.beginPath();ctx.moveTo(r + 1, -1.5);ctx.lineTo(r + (crowded ? 3 : 6), 0);ctx.lineTo(r + 1, 1.5);ctx.closePath();ctx.fill();ctx.rotate(-aim);
+          }
           ctx.fillStyle = color;ctx.strokeStyle = '#111';ctx.lineWidth = crowded ? 1 : 1.1;ctx.beginPath();ctx.arc(0, 0, r, 0, Math.PI * 2);ctx.fill();ctx.stroke();
           ctx.fillStyle = '#ffffffdd';ctx.beginPath();ctx.arc(0, 0, Math.max(.8,r * .3), 0, Math.PI * 2);ctx.fill();
           if (!crowded && p.hp < 100) {ctx.strokeStyle = color;ctx.lineWidth = 1.5;ctx.beginPath();ctx.arc(0, 0, r + 2, -.5 * Math.PI, (-.5 + 2 * clamp(p.hp / 100, 0, 1)) * Math.PI);ctx.stroke();}
@@ -434,9 +459,12 @@
       if (!s.board) {
         const frame = s.data.frames[s.frameIndex];
         if (!frame) return;
+        const radius = Number($('marker-size')?.value) || 6;
+        const markers = playerMarkers(tr, radius);
+        drawAim(markers, tr.scale, radius);
         if ($('show-trails').checked) drawTrails(tr, frame);
         drawUtilities(tr, frame);drawKills(tr, frame);drawShots(tr, frame);drawBomb(tr, frame);
-        drawPlayers(tr);
+        drawPlayers(markers, radius);
         if (hoverPoint && !pointer && !painting()) showTooltip(hoverPoint);
       }
       drawing?.syncScope?.(s, floor);
