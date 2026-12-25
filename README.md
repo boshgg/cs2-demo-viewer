@@ -18,7 +18,25 @@
 
 **在 CS2 播放本回合**：在装有 Steam 和 CS2 的 Windows 电脑上打开 2D 回放，选择正式回合，再点击回合条上的「在 CS2 播放本回合」。网页版首次使用时，解压并启动一次 Windows 版 Viewer，之后浏览器即可唤起本机助手。网页离线录像仅在本机匹配，找不到原片时可选择对应的 DEM 或 ZIP。在线录像首次在游戏中打开时，助手会复用相同的本机原片，或将该场录像下载到本机缓存；普通 2D 回放仍可直接在线观看。Viewer 通过 Steam 启动专用回放会话，可以连续点选不同回合。这次启动使用 CS2 的 `-insecure` 回放模式；要打匹配，请关闭游戏并从 Steam 正常重启。如果打开的是自己从 Steam 启动的普通游戏，可按提示在游戏控制台执行 `exec cs2viewer_round`。
 
-**直接使用 Windows x64 便携版：** 从 [Releases](https://github.com/boshgg/cs2-demo-viewer/releases/latest) 下载 `windows-amd64.zip`，完整解压后双击 **`Start Viewer.cmd`**，无需安装 Go 或 Node.js。GitHub 自动生成的 `Source code` 压缩包是源码，不包含可执行文件。
+### 本机安装与联网更新
+
+从 [GitHub Releases](https://github.com/boshgg/cs2-demo-viewer/releases/latest) 选择与你的电脑匹配的 ZIP，完整解压到可写目录。便携包已包含程序和网页，无需安装 Go 或 Node.js。GitHub 自动生成的 Source code 压缩包只包含源码。
+
+| 系统 | 文件名结尾 | 双击启动 |
+| --- | --- | --- |
+| Windows x64 | `windows-amd64.zip` | `Start Viewer.cmd` |
+| Mac（Apple 芯片） | `darwin-arm64.zip` | `Start Viewer.command` |
+| Mac（Intel） | `darwin-amd64.zip` | `Start Viewer.command` |
+
+Mac 版使用临时签名，未经 Apple 公证。首次运行可能看到系统提示，请先核实下载来源，参阅 [Apple 的 Mac 应用打开说明](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)。在 CS2 中直接播放回合仍仅支持 Windows。
+
+从 v4.19.0 起，打开本机 Viewer 页面会自动检查 GitHub 最新正式版，同一进程内自动检查间隔为 6 小时。也可随时点顶部 **检查更新**。检查只请求公开发布信息，离线时仍可使用本地功能。网页版随网站升级。
+
+看到 **有新版本** 后，保存临时绘图等尚未保存的内容，点 **立即更新**。程序会下载对应平台的 ZIP，核对 SHA-256、版本、提交和平台，试运行通过后替换主程序并在原端口重启。更新期间保持终端开启。正在解析、扫描或有其他任务时请稍后重试。新程序未能启动时会尝试恢复旧版。原目录中的启动脚本、录像、解析缓存、设置及已保存的 API 密钥均保留。
+
+**首次从 v4.18.1 或更早版本升级** 需要手动安装一次。今后在本地页面更新即可，无需手动下载或解压。
+
+**Local updates** · Extract the complete Windows or Mac ZIP into a writable folder. Open the launcher above and keep its terminal open. Use **Check for updates** and **Update now**. The Viewer restarts on the same port and retains your library. Save temporary drawings first. macOS builds use ad-hoc signatures and are not notarized.
 
 **原目录升级：** 关闭该目录正在运行的程序，替换 `bin/cs2-viewer.exe` 与说明文件，保留 `demo`、`data` 和自己的端口启动参数。`demo` 放原始录像；`data` 保存已解析的比赛库，重启时直接恢复。从 v4.0.9 或更早版本升级后，先在原目录启动新版，等待文件夹扫描完成并关闭程序，再重命名整个安装目录。v4.0.10 会把录像来源保存为相对路径，之后整目录移动或改名仍可恢复缓存、分组和原件关联；保持浏览器访问端口不变可继续使用原有筛选偏好。
 
@@ -263,5 +281,5 @@ go test ./... -count=1
 - `parser_test.go` / `server_test.go`：解析和 HTTP 流程测试。
 - `tests/player-movement.test.cjs`：移动状态特效与人物标签在交叉、重叠、缩放及画布边缘的逐帧测试。
 - `analysis_test.go` / `server_analysis_test.go` / `tests/analysis.test.cjs`：统计口径、身份归属、筛选叠加和道具聚类测试。
-- `release.ps1`：从干净的已提交源码生成 Windows x64 便携包与 SHA-256 校验文件。
+- `release.ps1`、`release-macos.sh` 从干净的已提交源码生成各平台便携包和 SHA-256 文件。
 - `licenses/`：第三方依赖和图标来源许可；游戏资产归属见 `MAP_SOURCES.md`、`ICON_SOURCES.md`。第三方素材不因本项目公开而改变其原有权利归属。

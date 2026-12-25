@@ -31,6 +31,19 @@ func canReuseViewer(health viewerHealth) bool {
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "-version" {
+		fmt.Println(appVersion)
+		return
+	}
+	if plan := serveViewer(); plan != nil {
+		// The listener, library lock and all jobs have been released.
+		if err := plan.restart(); err != nil {
+			log.Fatal(err)
+		}
+	}
+}
+
+func serveViewer() (plan *updatePlan) {
 	if len(os.Args) >= 2 && os.Args[1] == "-native-session" {
 		if len(os.Args) != 3 {
 			log.Fatal("Expected a CS2 Replay session identifier")
@@ -66,6 +79,8 @@ func main() {
 	basePath := flag.String("base-path", "/", "Public URL path of the hosted viewer, including trailing slash")
 	sessionURL := flag.String("site-session-url", "", "Loopback owner-session verification endpoint for the online library")
 	flag.Parse()
+	afterUpdate := os.Getenv("CS2_VIEWER_AFTER_UPDATE")
+	os.Unsetenv("CS2_VIEWER_AFTER_UPDATE")
 	hosted, err := newHostedSite(*hostedOrigin, *basePath, *sessionURL)
 	if err != nil {
 		log.Fatal(err)
@@ -79,14 +94,16 @@ func main() {
 	if *port < 1 || *port > 65535 {
 		log.Fatal("invalid port")
 	}
-	if hosted == nil && *restore == "" {
+	if hosted == nil && *restore == "" && afterUpdate == "" {
 		if err := registerNativeProtocol(executable); err != nil {
 			log.Printf("Register CS2 Replay link: %v", err)
 		}
 	}
 	var listener net.Listener
 	var url string
-	if hosted != nil {
+	if hosted != nil || afterUpdate != "" {
+		// An in-place update must keep the origin (and browser settings).
+		// Do not silently reuse another process or switch to another port.
 		listener, err = net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", *port))
 		url = fmt.Sprintf("http://127.0.0.1:%d", *port)
 	} else {
@@ -115,7 +132,7 @@ func main() {
 		_ = listener.Close()
 		// An earlier port may have become free since this viewer started on a
 		// fallback port. Recover that instance before reporting the library lock.
-		if hosted == nil && errors.Is(err, errLibraryLocked) {
+		if hosted == nil && afterUpdate == "" && errors.Is(err, errLibraryLocked) {
 			if runningURL := findRunningViewer(*port); runningURL != "" {
 				fmt.Printf("CS2 Replay v%s already running: %s\n", appVersion, runningURL)
 				if *open {
@@ -128,6 +145,13 @@ func main() {
 	}
 	a.hosted = hosted
 	defer a.close()
+	var updates <-chan *updatePlan
+	if hosted == nil {
+		if u := newViewerUpdater(executable, url, a.root, *demoDir, afterUpdate); u != nil {
+			a.updates = u
+			updates = u.ready
+		}
+	}
 	if *restore != "" {
 		if err := a.restoreSession(*restore); err != nil {
 			_ = listener.Close()
@@ -162,16 +186,22 @@ func main() {
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, os.Interrupt)
 	defer signal.Stop(done)
-	shutdownDone := make(chan struct{})
+	shutdownDone := make(chan *updatePlan, 1)
 	go func() {
-		<-done
+		var requested *updatePlan
+		select {
+		case <-done:
+		case requested = <-updates:
+			// Give connected tabs a chance to observe the restart state.
+			time.Sleep(750 * time.Millisecond)
+		}
 		a.cancel()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if server.Shutdown(ctx) != nil {
 			_ = server.Close()
 		}
-		close(shutdownDone)
+		shutdownDone <- requested
 	}()
 	fmt.Printf("\nCS2 2D Demo Viewer v%s\n%s\n\nDemo directory: %s\nPersistent data: %s\nFiles stay on this computer. Press Ctrl+C to stop.\n\n", appVersion, url, a.demoDir, a.root)
 	if *open {
@@ -179,9 +209,9 @@ func main() {
 	}
 	if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Print(err)
-		return
+		return nil
 	}
-	<-shutdownDone
+	return <-shutdownDone
 }
 
 func openBrowser(url string) {

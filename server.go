@@ -56,6 +56,7 @@ type job struct {
 
 type app struct {
 	hosted                  *hostedSite
+	updates                 *viewerUpdater
 	root                    string
 	assets                  fs.FS
 	mu                      sync.Mutex
@@ -203,6 +204,11 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, 200, map[string]any{"app": "cs2-local-viewer", "version": appVersion, "parser": parserVersion})
 	})
+	if a.hosted == nil && a.updates != nil {
+		mux.HandleFunc("GET /api/update", a.handleUpdate)
+		mux.HandleFunc("POST /api/update/check", a.handleUpdate)
+		mux.HandleFunc("POST /api/update/install", a.handleUpdate)
+	}
 	mux.HandleFunc("POST /api/demos", a.upload)
 	mux.HandleFunc("GET /api/demos/{id}/status", a.status)
 	mux.HandleFunc("POST /api/demos/{id}/native-play", a.nativeReplayPlay)
@@ -287,6 +293,9 @@ func (a *app) handler() http.Handler {
 					source = strings.Replace(source, `href="`+prefix+`navigation.css"`, `href="`+serviceBase+`navigation.css"`, 1)
 				}
 				source = strings.Replace(source, "<!-- language-links -->", links, 1)
+				if a.hosted == nil && a.updates != nil {
+					source = strings.Replace(source, "</head>", `<link rel="stylesheet" href="/update.css"><script src="/update.js" defer></script></head>`, 1)
+				}
 			}
 			_, _ = io.WriteString(w, source)
 			return
@@ -348,6 +357,13 @@ func (a *app) handler() http.Handler {
 		if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
 			apiError(w, 403, "不允许跨站请求")
 			return
+		}
+		if u := a.updates; u != nil && strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/api/health" && !strings.HasPrefix(r.URL.Path, "/api/update") {
+			if !u.beginRequest() {
+				apiError(w, 503, "Viewer is restarting for an update")
+				return
+			}
+			defer u.endRequest()
 		}
 		mux.ServeHTTP(w, r)
 	})

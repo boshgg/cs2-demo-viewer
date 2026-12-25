@@ -1,4 +1,4 @@
-param([string]$Version = '4.18.1')
+param([string]$Version = '4.19.0')
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use a numeric semantic version, for example 4.0.0.' }
@@ -49,7 +49,8 @@ if errorlevel 1 pause
 $readme = @"
 CS2 Replay v$Version - Windows x64 便携版
 
-1. 完整解压本文件夹，双击 Start Viewer.cmd。
+1. 将本文件夹完整解压到可写位置，双击 Start Viewer.cmd。
+   联网升级时在本机 Viewer 顶部选择「检查更新」和「立即更新」。升级会重启查看器，请先保存临时内容。
    在「AI 分析」勾选比赛后，可查看站位和交火雷达图、保存 PNG，或接入模型提问。外部 Agent 的 MCP 配置见 docs/AI_AND_MCP.md。
 2. 在录像库点击「选择文件夹」，选择已有的录像目录或输入完整路径。查看器会记住选择，并递归扫描 .dem 和包含录像的 .zip。默认目录是安装目录下的 demo，新增文件后可点击「刷新文件夹」。
 3. 回放页点击「本地录像库」，搜索文件名或文件夹，选择一场解析播放；已缓存的比赛直接打开。也可手动导入 .dem。

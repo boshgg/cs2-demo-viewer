@@ -1,3 +1,10 @@
+## v4.19.0 · Windows 和 macOS 联网更新
+
+- 在本地 Viewer 顶部点击「检查更新」。发现新版本后，点击「立即更新」即可下载、校验并重启。保留原端口、录像库、缓存和设置。
+- 首次使用请完整解压对应安装包。Windows x64 运行 Start Viewer.cmd，Apple 芯片 Mac 选择 darwin-arm64，Intel Mac 选择 darwin-amd64，双击 Start Viewer.command。Mac 包使用临时签名，未经过 Apple 公证。
+- 已有 Windows v4.18.1 及更早版本的用户需先按 README 升级一次。网页版由网站维护。
+- Update from the local Viewer on Windows x64 or macOS (Apple silicon and Intel). Check for updates, then choose Update now. Keep the entire extracted folder in a writable location. The macOS builds are ad-hoc signed and not notarized.
+
 ## v4.18.1 · 跨场搜索性能优化
 
 - 逐帧读取搜索所需的数据，降低首次检索大录像时的内存开销。

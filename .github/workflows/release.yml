@@ -1,4 +1,4 @@
-name: Windows portable release
+name: Windows and macOS portable release
 
 on:
   push:
@@ -19,7 +19,7 @@ defaults:
 
 jobs:
   build:
-    name: Test and package
+    name: Test and package Windows x64
     runs-on: windows-latest
     timeout-minutes: 25
     permissions:
@@ -52,10 +52,14 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: ./release.ps1 -Version $env:RELEASE_VERSION
+      - name: Validate the Windows ZIP using the local updater
+        env:
+          CS2_VIEWER_UPDATE_ARCHIVE: ${{ github.workspace }}/dist/cs2-demo-viewer-v${{ steps.version.outputs.version }}-windows-amd64.zip
+        run: go test -count=1 -run '^TestUpdatePackagedArchive$' .
       - name: Store the tested package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: windows-release-${{ steps.version.outputs.version }}
+          name: viewer-release-windows-amd64
           path: |
             dist/cs2-demo-viewer-v${{ steps.version.outputs.version }}-windows-amd64.zip
             dist/cs2-demo-viewer-v${{ steps.version.outputs.version }}-windows-amd64.zip.sha256
@@ -63,9 +67,49 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  macos:
+    name: Test and package macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: amd64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up Go from go.mod
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test native updates
+        run: go test -count=1 -run '^TestUpdate' .
+      - name: Package, unpack and launch the macOS viewer
+        run: bash ./release-macos.sh "${{ matrix.arch }}"
+      - name: Store the tested package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: viewer-release-darwin-${{ matrix.arch }}
+          path: |
+            dist/cs2-demo-viewer-v*-darwin-${{ matrix.arch }}.zip
+            dist/cs2-demo-viewer-v*-darwin-${{ matrix.arch }}.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   publish:
     name: Publish GitHub Release
-    needs: build
+    needs: [build, macos]
     runs-on: windows-latest
     timeout-minutes: 10
     permissions:
@@ -75,10 +119,11 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Download the tested package
+      - name: Download the tested packages
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: windows-release-${{ needs.build.outputs.version }}
+          pattern: viewer-release-*
+          merge-multiple: true
           path: dist
       - name: Verify and publish a new version
         env:
@@ -87,14 +132,45 @@ jobs:
         run: |
           $version = $env:RELEASE_VERSION
           $tag = "v$version"
-          $zip = "dist/cs2-demo-viewer-v$version-windows-amd64.zip"
-          $checksum = "$zip.sha256"
-          $expectedHash = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0]
-          $actualHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($expectedHash -ne $actualHash) { throw 'The downloaded release package failed SHA-256 verification.' }
+          $files = foreach ($platform in 'windows-amd64','darwin-arm64','darwin-amd64') {
+            $zip = "dist/cs2-demo-viewer-v$version-$platform.zip"
+            $checksum = "$zip.sha256"
+            $expectedHash = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0]
+            $actualHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($expectedHash -ne $actualHash) { throw "The $platform package failed SHA-256 verification." }
+            $zip
+            $checksum
+          }
           & gh release view $tag --repo $env:GITHUB_REPOSITORY --json tagName *> $null
           if ($LASTEXITCODE -eq 0) { throw "Release $tag already exists. Existing releases are never overwritten." }
           & gh api "repos/$env:GITHUB_REPOSITORY/git/ref/tags/$tag" *> $null
           if ($LASTEXITCODE -eq 0) { throw "Tag $tag already exists. Use a new version to avoid publishing a different commit under an existing tag." }
-          & gh release create $tag $zip $checksum --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --notes-file RELEASE_NOTES.md --title "CS2 Replay v$version" --latest
+          & gh release create $tag @files --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --notes-file RELEASE_NOTES.md --title "CS2 Replay v$version" --latest
           if ($LASTEXITCODE -ne 0) { throw 'GitHub Release creation failed.' }
+
+  verify-downloads:
+    name: Verify public update downloads
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Check all three archives through the same public API as the desktop app
+        run: |
+          for platform in windows/amd64 darwin/arm64 darwin/amd64; do
+            export CS2_VIEWER_UPDATE_PLATFORM="$platform"
+            for attempt in 1 2 3; do
+              if go test -count=1 -timeout 2m -run '^TestUpdatePublishedPackage$' -v .; then break; fi
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              sleep 15
+            done
+          done
