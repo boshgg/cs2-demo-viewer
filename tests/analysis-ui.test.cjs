@@ -227,8 +227,6 @@ async function page(datasets = [dataset('one')], pageOptions = {}) {
     sandbox.location.assign=url=>{sandbox.location.href=url;};
     for (const name of ['player-movement','tactical-player','tactical']) vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../web/'+name+'.js'),'utf8'),sandbox,{filename:name+'.js'});
   }
-  sandbox.window.ReplayTouchScreen = !!pageOptions.touchScreen;
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../web/map-gestures.js'), 'utf8'), sandbox);
   vm.runInNewContext(script, sandbox, { filename: 'analysis.js' });
   await settle();
   assert.equal(get('global-error').textContent, '', 'page initialization must not report an error');
@@ -2229,31 +2227,4 @@ test('utility time and all other preferences survive reparse queue, failure, suc
   assert.deepEqual(ui.saved(), before); assert.equal(ui.get('analysis-utility-time').value, '20-50'); assert.equal(ui.get('metric-utilities').textContent, '2');
   assert.deepEqual(utilityCounts(ui), { all: 8, '0-5': 2, '5-20': 1, '20-50': 2, '50+': 1, unknown: 2 });
   const restored = await page([updated], { saved: ui.saved(), mapInfo }); assert.deepEqual(restored.saved(), before); assert.equal(restored.get('metric-utilities').textContent, '2');
-});
-
-test('heatmap pans on translated touchscreen swipes and follows both fingers through pinch and release', async () => {
-  const { main, get } = await page([dataset('touch')], { touchScreen: true });
-  const image = () => main.context.draws[0].slice(1);
-  const finger = (pointerId, clientX, clientY) => ({
-    pointerId, pointerType: 'touch', isPrimary: pointerId === 1, clientX, clientY, button: 0
-  });
-  const [x, y, size] = image();
-  assert.match(get('map-status').textContent, /单指平移 · 双指缩放/);
-  await main.dispatch('wheel', { clientX: 200, clientY: 150, deltaX: 10, deltaY: -12 });
-  assert.deepEqual(image(), [x - 10, y + 12, size, size]);
-  await main.dispatch('pointerdown', finger(1, 180, 140));
-  await main.dispatch('pointermove', finger(1, 200, 150));
-  const [left, top] = image();
-  assert.deepEqual([left, top], [x + 10, y + 22]);
-  await main.dispatch('pointerdown', finger(2, 300, 150));
-  await main.dispatch('pointermove', finger(2, 400, 150));
-  const zoomX = 300 + 2 * (left - 250), zoomY = 150 + 2 * (top - 150);
-  assert.deepEqual(image(), [zoomX, zoomY, size * 2, size * 2]);
-  assert.equal(get('zoom-value').textContent, '200%');
-  await main.dispatch('pointerup', finger(1, 200, 150));
-  await main.dispatch('pointermove', finger(2, 405, 166));
-  await main.dispatch('pointerup', finger(2, 405, 166));
-  assert.deepEqual(image(), [zoomX + 5, zoomY + 16, size * 2, size * 2]);
-  await get('fit-map').click();
-  assert.deepEqual(image(), [x, y, size, size]);
 });

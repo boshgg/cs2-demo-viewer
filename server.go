@@ -175,7 +175,6 @@ func (a *app) handler() http.Handler {
 		}
 		jsonResponse(w, 200, paths)
 	})
-	touchScreen := sync.OnceValue(func() bool { return detectMacTouchScreen(a.ctx) })
 	mux.HandleFunc("GET /hosted-config.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
@@ -186,8 +185,6 @@ func (a *app) handler() http.Handler {
 		fmt.Fprintf(w, "window.ReplayHosted=%t;window.ReplayHostedBase=%q;window.ReplayServiceBase=%q;", a.hosted != nil, base, serviceBase)
 		if a.hosted != nil {
 			fmt.Fprintf(w, "if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register(%q,{updateViaCache:'none'}).catch(()=>{}));", serviceBase+"offline-shell.js")
-		} else if touchScreen() {
-			io.WriteString(w, "window.ReplayTouchScreen=true;")
 		}
 	})
 	// Previously installed workers can still be registered with an old ?v= URL.

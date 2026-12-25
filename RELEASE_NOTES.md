@@ -1,9 +1,3 @@
-## Mac 启动器与触屏地图手势
-
-- Mac 便携包完整解压后，双击 CS2 Demo Viewer.app 即可启动。通过菜单栏的播放图标重新打开或退出，无需终端。旧版用户可从新版 ZIP 将启动器复制到原有 bin 文件夹旁边。
-- 回放雷达、战术板的平移工具和分析热力图支持单指平移、双指捏合缩放。Mac 本地版会识别触摸屏驱动转发的滚动操作。
-- Double-click CS2 Demo Viewer.app in the extracted Mac folder. Use the menu bar play icon to reopen or quit. Drag with one finger and pinch with two on the replay radar, tactics board in Pan mode and analysis heatmap.
-
 ## v4.20.0 · 回放瞄准方向
 
 - 2D 回放默认显示每名存活玩家的半透明瞄准扇形。CT 为蓝色，T 为金黄色。人物重叠或被选中时，扇形大小保持稳定。

@@ -29,7 +29,7 @@
   const metricNames = { movement: '移动', engagements: '交火', deaths: '死亡', shots: '开火' };
   const heatResolution = 384;
   let utilityMarkers = [];
-  let boxMode = false, utilityDataReady = false;
+  let boxMode = false, utilityDataReady = false, dragging = null;
   const metrics = ['movement', 'engagements', 'deaths', 'shots'];
   const utilityNames = { smoke: '烟雾弹', flash: '闪光弹', he: '高爆手雷', molotov: '燃烧瓶', incendiary: '燃烧弹', decoy: '诱饵弹', unknown: '未知道具' };
   const utilityIcons = { smoke: 'smokegrenade', flash: 'flashbang', he: 'hegrenade', molotov: 'molotov', incendiary: 'incgrenade', decoy: 'decoy' };
@@ -718,7 +718,6 @@
     renderJobs();
   }
   async function loadMap(name) {
-    gestures.cancel();
     pausePlayback('已暂停：地图已切换。');
     const request = ++state.mapRequest;
     ++state.request; state.result = null; state.selectedGroup = state.selectedThrow = null;
@@ -1116,8 +1115,7 @@
     if (hasThrows && (state.selectedGroup || state.roundUtilityScope || boxMode)) drawUtility(d);
     else if (state.roundUtilityScope) $('map-status').textContent = utilityDataReady ? '本回合在当前筛选下没有道具' : '正在读取本回合道具';
     else if (boxMode) $('map-status').textContent = utilityDataReady ? '当前筛选没有可框选的投掷' : '等待读取道具数据';
-    else $('map-status').textContent = window.ReplayTouchScreen || window.navigator?.maxTouchPoints > 0
-      ? '单指平移 · 双指缩放 · 点按右侧落点定位' : '拖动平移 · 滚轮缩放 · 点击右侧落点定位';
+    else $('map-status').textContent = '滚轮缩放 · 拖拽平移 · 点击右侧落点定位';
     $('zoom-value').textContent = `${Math.round(state.zoom * 100)}%`;
   }
   function drawUtility(d) {
@@ -1579,14 +1577,15 @@
   $('heat-radius').addEventListener('input', () => { $('radius-value').textContent = `${$('heat-radius').value} 单位`; clearTimeout(radiusTimer); radiusTimer = setTimeout(rebuildHeat, 75); save(); });
   $('heat-opacity').addEventListener('input', () => { $('opacity-value').textContent = `${$('heat-opacity').value}%`; draw(); save(); });
   $('heat-scale').addEventListener('change', () => { colorHeat(); save(); });
-  function fit() { gestures.cancel(); state.zoom = 1; state.panX = state.panY = 0; draw(); }
+  function fit() { state.zoom = 1; state.panX = state.panY = 0; draw(); }
   $('fit-map').addEventListener('click', fit);
+  canvas.addEventListener('wheel', event => { event.preventDefault(); const before = dimensions(), rect = canvas.getBoundingClientRect(), px = event.clientX - rect.left, py = event.clientY - rect.top, old = state.zoom; state.zoom = Math.max(1, Math.min(5, state.zoom * (event.deltaY < 0 ? 1.12 : 1 / 1.12))); const ratio = state.zoom / old; state.panX = (state.panX + before.width / 2 - px) * ratio - before.width / 2 + px; state.panY = (state.panY + before.height / 2 - py) * ratio - before.height / 2 + py; draw(); }, { passive: false });
   function resetBoxGesture() {
-    if (boxMode) gestures.cancel();
     $('utility-box-rect').hidden = true;
+    if (dragging?.box) dragging = null;
   }
   function toggleBoxMode() {
-    gestures.cancel();
+    resetBoxGesture();
     boxMode = !boxMode;
     $('utility-box-toggle').setAttribute('aria-pressed', String(boxMode));
     $('utility-box-options').hidden = !boxMode;
@@ -1600,53 +1599,32 @@
     $('utility-box-status').textContent = '在地图上拖动，松开查看回放列表。';
     draw();
   });
-  function boxBounds(origin, event) {
+  function boxBounds(event) {
     const rect = canvas.getBoundingClientRect();
     const x = clientX => Math.max(0, Math.min(rect.width, clientX - rect.left));
     const y = clientY => Math.max(0, Math.min(rect.height, clientY - rect.top));
-    const x1 = x(origin.clientX), x2 = x(event.clientX), y1 = y(origin.clientY), y2 = y(event.clientY);
+    const x1 = x(dragging.originX), x2 = x(event.clientX), y1 = y(dragging.originY), y2 = y(event.clientY);
     return { left: Math.min(x1, x2), right: Math.max(x1, x2), top: Math.min(y1, y2), bottom: Math.max(y1, y2) };
   }
-  function beginBox(origin) {
-    const overlay = $('utility-box-rect');
-    const small = e => Math.hypot(e.clientX - origin.clientX, e.clientY - origin.clientY) < 5;
-    return {
-      move(event) {
-        if (small(event) && overlay.hidden) return;
-        const bounds = boxBounds(origin, event);
-        Object.assign(overlay.style, { left: bounds.left + 'px', top: bounds.top + 'px', width: (bounds.right - bounds.left) + 'px', height: (bounds.bottom - bounds.top) + 'px' });
-        overlay.hidden = false;
-      },
-      end(event) {
-        overlay.hidden = true;
-        if (small(event)) return;
-        const bounds = boxBounds(origin, event), hits = new Set();
-        for (const marker of utilityMarkers) {
-          if (marker.x >= bounds.left && marker.x <= bounds.right && marker.y >= bounds.top && marker.y <= bounds.bottom) hits.add(marker.item);
-        }
-        $('utility-box-status').textContent = hits.size ? `框内共 ${number(hits.size)} 次投掷` : '框内没有对应的投掷，请重新框选。';
-        if (hits.size) openMapThrows([...hits], { forceList: true });
-      },
-      cancel() { overlay.hidden = true; }
-    };
-  }
-  const gestures = window.ReplayMapGestures.bind(canvas, {
-    enabled: () => !boxMode || utilityDataReady,
-    wheelZoom: delta => delta < 0 ? 1.12 : 1 / 1.12,
-    navigate(factor, from, to) {
-      const { width, height } = dimensions(), old = state.zoom;
-      state.zoom = Math.max(1, Math.min(5, old * factor));
-      const ratio = state.zoom / old;
-      state.panX = (state.panX + width / 2 - from.x) * ratio - width / 2 + to.x;
-      state.panY = (state.panY + height / 2 - from.y) * ratio - height / 2 + to.y;
-      draw();
-    },
-    beginTool(event) {
-      $('heat-tooltip').hidden = true;
-      return boxMode ? beginBox(event) : null;
-    },
-    hover(event) { if (!boxMode) showHeatValue(event); },
-    tap(event) { openMapThrows(throwsAt(event)); }
+  canvas.addEventListener('pointerdown', event => {
+    if (event.isPrimary === false || (event.button != null && event.button !== 0)) return;
+    if (boxMode && !utilityDataReady) return;
+    $('heat-tooltip').hidden = true;
+    dragging = { id: event.pointerId, x: event.clientX, y: event.clientY, originX: event.clientX, originY: event.clientY, moved: false, box: boxMode };
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener('pointermove', event => {
+    if (!dragging) { if (!boxMode) showHeatValue(event); return; }
+    if (dragging.id !== event.pointerId) return;
+    if (!dragging.moved && Math.hypot(event.clientX - dragging.originX, event.clientY - dragging.originY) < 5) return;
+    dragging.moved = true;
+    if (dragging.box) {
+      const bounds = boxBounds(event), overlay = $('utility-box-rect');
+      Object.assign(overlay.style, { left: bounds.left + 'px', top: bounds.top + 'px', width: (bounds.right - bounds.left) + 'px', height: (bounds.bottom - bounds.top) + 'px' });
+      overlay.hidden = false;
+      return;
+    }
+    state.panX += event.clientX - dragging.x; state.panY += event.clientY - dragging.y; dragging.x = event.clientX; dragging.y = event.clientY; draw();
   });
   canvas.addEventListener('pointerleave', () => { $('heat-tooltip').hidden = true; canvas.style.cursor = ''; });
   function showHeatValue(event) {
@@ -1677,6 +1655,29 @@
     tip.style.left = `${Math.max(8, Math.min(mx + 16, d.width - tip.offsetWidth - 8))}px`;
     tip.style.top = `${Math.max(8, Math.min(my + 16, d.height - tip.offsetHeight - 8))}px`;
   }
+  canvas.addEventListener('pointerup', event => {
+    if (!dragging || dragging.id !== event.pointerId) return;
+    const clicked = !dragging.moved && Math.hypot(event.clientX - dragging.originX, event.clientY - dragging.originY) < 5;
+    if (dragging.box) {
+      const bounds = boxBounds(event);
+      resetBoxGesture();
+      if (clicked) return;
+      const hits = new Set();
+      for (const marker of utilityMarkers) {
+        if (marker.x >= bounds.left && marker.x <= bounds.right && marker.y >= bounds.top && marker.y <= bounds.bottom) hits.add(marker.item);
+      }
+      $('utility-box-status').textContent = hits.size ? `框内共 ${number(hits.size)} 次投掷` : '框内没有对应的投掷，请重新框选。';
+      if (hits.size) openMapThrows([...hits], { forceList: true });
+      return;
+    }
+    dragging = null;
+    if (clicked) openMapThrows(throwsAt(event));
+  });
+  for (const event of ['pointercancel', 'lostpointercapture']) canvas.addEventListener(event, e => {
+    if (dragging?.id !== e.pointerId) return;
+    resetBoxGesture();
+    dragging = null;
+  });
   canvas.addEventListener('keydown', event => {
     if (boxMode && event.key === 'Escape') { event.preventDefault(); toggleBoxMode(); }
   });
