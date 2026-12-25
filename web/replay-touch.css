@@ -1,0 +1,286 @@
+/* Some tablet drivers expose only a fine pointer. Keep the switch reachable
+   before the user opts in, then size the controls by mode, not by pointer. */
+.replay-toolbar #touch-mode {
+  min-width: 44px;
+  min-height: var(--replay-hit, 36px);
+  touch-action: manipulation;
+}
+.replay-toolbar #touch-mode[aria-pressed="true"] {
+  color: #c1f45a;
+  background: #2b3621;
+  border-color: #546a39;
+}
+.replay-toolbar #touch-mode[aria-pressed="true"]::before {
+  content: "✓";
+  margin-inline-end: 3px;
+}
+
+.replay-page.touch-replay {
+  --replay-hit: 44px;
+  --replay-thumb: 22px;
+}
+.touch-replay :is(button, a, select, label, summary) {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.touch-replay :is(button:enabled, .button, .toggle-label):active {
+  filter: brightness(1.28);
+}
+.touch-replay :is(.app-topbar a, .app-topbar > button, .replay-toolbar button,
+  .replay-toolbar .button, .floating-panel button, .floating-panel select,
+  .replay-library button, .replay-library select, .replay-library input,
+  .toggle-label, .marker-control input, .empty-state button, .empty-state .button,
+  .loading-state button, .notice button) {
+  min-height: var(--replay-hit);
+  min-width: var(--replay-hit);
+}
+.touch-replay .app-topbar {
+  height: auto;
+  min-height: 54px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 4px 12px;
+}
+.touch-replay .app-topbar .app-nav { height: auto; }
+.touch-replay .app-topbar .app-nav a { display: grid; place-items: center; }
+.touch-replay .replay-toolbar {
+  padding: 4px 12px;
+  gap: 4px 10px;
+}
+.touch-replay .replay-toolbar .header-right { gap: 4px; }
+.touch-replay .replay-toolbar .header-right :is(button, .button),
+.touch-replay .replay-toolbar .clip-controls button {
+  padding-inline: 9px;
+  font-size: 12px;
+}
+.touch-replay .clip-controls { min-width: 0; overflow-wrap: anywhere; }
+.touch-replay .empty-state { padding: 12px; }
+.touch-replay .sample-button { margin-top: 0; font-size: 12px; }
+.touch-replay #radar {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.touch-replay .arena-side {
+  min-height: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  transform: none;
+}
+.touch-replay .player-row { flex-shrink: 0; }
+.touch-replay .player-name { font-size: 12px; }
+.touch-replay #match-search :is(button, select, .ms-grid input) { min-height: var(--replay-hit); }
+.touch-replay #match-search :is(.ms-step, .ms-x) { min-width: var(--replay-hit); }
+
+/* Keep every round reachable, including the start of an overflowing strip. */
+.touch-replay .playback-panel { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.touch-replay .rounds-bar {
+  height: auto;
+  min-height: calc(var(--replay-hit) + 1px);
+  gap: 8px;
+  padding-inline: 12px;
+}
+.touch-replay .round-strip {
+  min-width: 0;
+  justify-content: flex-start;
+  justify-content: safe center;
+  overscroll-behavior-x: contain;
+  overflow-y: hidden;
+}
+.touch-replay :is(.round-strip, .round-number) {
+  touch-action: pan-x;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.touch-replay .round-number {
+  min-width: var(--replay-hit);
+  min-height: var(--replay-hit);
+  font-size: 13px;
+}
+.touch-replay :is(.round-label, .round-count, .playback-time) {
+  color: #a3afbf;
+  font-size: 11px;
+}
+.touch-replay :is(#native-play-round, #native-play-link) { min-height: var(--replay-hit); }
+.touch-replay .playback-main {
+  height: auto;
+  gap: 8px;
+  padding: 4px 12px;
+}
+.touch-replay :is(.transport, .playback-tools) { gap: 4px; }
+.touch-replay :is(.transport, .playback-tools) :is(button, select, .toggle-label) {
+  min-width: var(--replay-hit);
+  min-height: var(--replay-hit);
+  font-size: 13px;
+}
+.touch-replay .transport .seek-step {
+  display: inline-flex;
+  color: #afc6e1;
+}
+.touch-replay .transport .play-button { background: #293642; border-radius: 8px; }
+.touch-replay .transport #speed-select {
+  width: 76px;
+  max-width: none;
+  padding-inline: 4px;
+  margin: 0;
+}
+.touch-replay .playback-tools .loop-label { display: flex; padding-inline: 6px; }
+.touch-replay .toggle-label input { width: 18px; height: 18px; flex-shrink: 0; }
+.touch-replay .playback-tools :is(#skip-freeze, #focus-mode, #round-select) {
+  font-size: 12px;
+  padding-inline: 7px;
+}
+.touch-replay .playback-tools #skip-freeze { display: block; }
+.touch-replay .playback-tools #round-select { display: block; width: 96px; }
+
+/* Only the track is thin. The whole input accepts a tap or drag. The thumbs
+   and marker inset share the same measurement as the seek handler. */
+.touch-replay :is(.round-timeline-wrap, .timeline-wrap) { height: var(--replay-hit); }
+.touch-replay :is(#timeline, #round-timeline, #marker-size) {
+  min-width: 0;
+  height: var(--replay-hit);
+  padding: 0;
+  border: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  touch-action: none;
+  background-color: transparent !important;
+  background-image: linear-gradient(#40454c, #40454c);
+  /* app.js sets the played fraction with an inline background shorthand. */
+  background-size: 100% 6px !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+}
+.touch-replay :is(#timeline, #round-timeline, #marker-size)::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: var(--replay-thumb);
+  height: var(--replay-thumb);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px #181a1d;
+}
+.touch-replay :is(#timeline, #round-timeline, #marker-size)::-moz-range-thumb {
+  width: var(--replay-thumb);
+  height: var(--replay-thumb);
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px #181a1d;
+}
+.touch-replay :is(#round-markers, #round-event-markers) {
+  inset-inline: calc(var(--replay-thumb) / 2);
+  top: calc(50% - 13px);
+  height: 26px;
+}
+
+/* Allow long localized labels and short landscape windows in drawers. */
+.touch-replay .floating-panel {
+  top: 10px;
+  bottom: auto;
+  max-height: calc(100dvh - 20px);
+  overscroll-behavior: contain;
+}
+@media (min-width: 701px) and (min-height: 650px) {
+  .touch-replay .floating-panel { top: 116px; max-height: calc(100dvh - 268px); }
+}
+.touch-replay .settings-panel {
+  width: min(360px, calc(100vw - 16px));
+}
+.touch-replay .map-layers { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 4px; }
+.touch-replay .map-layers .toggle-label { white-space: normal; font-size: 12px; }
+.touch-replay .map-options { flex-wrap: wrap; }
+.touch-replay .drawer-heading { min-height: 48px; }
+.touch-replay .replay-library-inner { overflow: auto; }
+.touch-replay .replay-library-list { min-height: min(200px, 38dvh); }
+
+@media (min-width: 701px) {
+  .touch-replay:not(.board-mode) .replay-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+  }
+  .touch-replay .replay-toolbar .header-right { flex-wrap: nowrap; }
+  .touch-replay .viewer-layout { grid-template-rows: minmax(0, 1fr); }
+}
+/* On a short landscape screen the page can scroll; the radar still has
+   space when a wrapped drawing toolbar or a search result is open. */
+@media (min-width: 701px) and (max-height: 610px) {
+  .replay-page.touch-replay { height: auto; min-height: 100dvh; overflow: auto; }
+  .touch-replay > main { flex: 1 0 auto; }
+  .touch-replay .viewer-layout { min-height: 335px; }
+  .touch-replay .playback-panel { position: sticky; bottom: 0; }
+}
+/* A portrait tablet has room for both lineups below the radar. */
+@media (min-width: 701px) and (max-width: 1090px) and (min-height: 950px) and (orientation: portrait) {
+  .touch-replay:not(.focus-mode, .is-drawing, .board-mode) .viewer-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr) min(32dvh, 370px);
+    gap: 8px;
+  }
+  .touch-replay:not(.focus-mode, .is-drawing, .board-mode) .viewer-panel {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+  .touch-replay .roster { gap: 5px; }
+  .touch-replay .team-header { height: 38px; }
+  .touch-replay .team-meta { padding-block: 3px; }
+}
+@media (max-width: 1090px) {
+  .touch-replay .playback-main {
+    display: grid;
+    grid-template-columns: minmax(290px, 1fr) minmax(0, 1fr) 110px;
+    grid-template-areas: "timeline timeline time" "transport tools tools";
+    gap: 2px 8px;
+    padding: 0 8px 4px;
+  }
+  .touch-replay .round-timeline-wrap { grid-area: timeline; }
+  .touch-replay .playback-time { display: block; grid-area: time; justify-self: end; }
+  .touch-replay .transport { grid-area: transport; }
+  .touch-replay .playback-tools { grid-area: tools; justify-self: end; }
+}
+@media (max-width: 800px) {
+  .touch-replay .rounds-bar { padding-inline: 6px; gap: 4px; }
+  .touch-replay .transport, .touch-replay .playback-tools { gap: 0; }
+  .touch-replay .transport #speed-select { width: 68px; }
+  .touch-replay .playback-tools #round-select { width: 82px; }
+  .touch-replay .playback-tools :is(#skip-freeze, #focus-mode) { padding-inline: 4px; }
+}
+@media (max-width: 700px) {
+  .touch-replay .replay-toolbar { padding-inline: 6px; }
+  .touch-replay .replay-toolbar .header-right { justify-content: center; }
+  .touch-replay .replay-toolbar .header-right :is(button, .button) {
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+  .touch-replay .playback-main {
+    grid-template-columns: minmax(0, 1fr) auto 62px;
+    grid-template-areas: "timeline skip loop" "transport transport focus";
+    gap: 0 4px;
+    padding-inline: 6px;
+  }
+  .touch-replay .playback-tools { display: contents; }
+  .touch-replay .playback-tools #round-select, .touch-replay .playback-time { display: none; }
+  .touch-replay .playback-tools #skip-freeze { grid-area: skip; }
+  .touch-replay .playback-tools .loop-label { grid-area: loop; padding-inline: 2px; }
+  .touch-replay .playback-tools #focus-mode {
+    grid-area: focus;
+    white-space: normal;
+    font-size: 11px;
+    line-height: 1.2;
+    padding-inline: 2px;
+  }
+  .touch-replay .transport { justify-content: space-evenly; }
+  .touch-replay .arena-side { overflow-y: visible; }
+}
+@media (max-width: 490px) {
+  .touch-replay:not(.is-drawing) .replay-toolbar .header-right {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .touch-replay .replay-toolbar .header-right .button { white-space: normal; }
+}
+@media (max-width: 369px) {
+  .touch-replay .transport button { min-width: 0; flex: 1; }
+  .touch-replay .transport #speed-select { width: 62px; font-size: 11px; }
+}

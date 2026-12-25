@@ -1,4 +1,11 @@
-## macOS 启动器和更新重试
+## v4.22.0 · 2D 回放触控适配
+
+- Mac 和触屏设备默认启用「触控」。在回放工具栏可随时切换，当前浏览器会记住选择。触控模式放大了播放、回合、名单和面板中的操作区域。
+- 单指拖动雷达，双指捏合缩放。轻点人物可查看详情，按住时人物继续移动也能选中。绘制和放置标记时地图保持锁定。
+- 横滑回合栏，点按或拖动本回合及全场进度条。拖动时暂时停播，松手后恢复之前的播放状态。兼容部分 Mac 触控驱动转发的鼠标和滚动输入。
+- Touch mode is on by default on Mac and touchscreen devices. Tap Touch to switch back to mouse controls. Drag to pan, pinch to zoom, swipe through rounds or scrub either timeline without fighting playback.
+
+### macOS 启动器和更新重试
 
 - 将整个便携包解压到可写目录，双击 CS2 Demo Viewer.app。用菜单栏的播放图标重新打开页面或退出，无需终端。旧安装可从新版 ZIP 单独复制启动器到 bin 文件夹旁。
 - 检查版本和下载更新时先直连 GitHub。网络失败时自动通过 macOS 已启用的 HTTPS 或 SOCKS5 代理重试一次，保留原有的更新校验。

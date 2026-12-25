@@ -5,7 +5,7 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(require.resolve('../web/radar.js'), 'utf8');
 
-function mountRadar({ board = true } = {}) {
+function mountRadar({ board = true, touchMode = false } = {}) {
   const rect = { width: 375, height: 420, left: 16, top: 133 };
   const state = {
     board, map: { posX: -1000, posY: 2300, scale: 4 },
@@ -51,7 +51,7 @@ function mountRadar({ board = true } = {}) {
       draw(context, tr) { assert.equal(context, ctx); view.transform = tr; }
     }
   };
-  const window = { devicePixelRatio: 2 };
+  const window = { devicePixelRatio: 2, ReplayTouch: { enabled: touchMode } };
   vm.runInNewContext(source, { window, document });
   const radar = window.ReplayRadar.create({
     canvas, getState: () => state, drawing,
@@ -284,6 +284,51 @@ test('scroll input pans in the drawing toolbar, Ctrl+wheel zooms, regular replay
   drawing.open = false;
   send('wheel', 105, 160);
   assert.ok(view.map.width > zoomed);
+});
+
+test('touch replay without drawing pans on scroll, ignores double tap zoom and pinches at the contact', () => {
+  const { drawing, view, send } = mountRadar({ board: false, touchMode: true });
+  drawing.tool = 'pan';
+  drawing.open = false;
+  const initial = view.map;
+  send('wheel', 80, 140, 1, { deltaX: 14, deltaY: -27 });
+  send('dblclick', 80, 140);
+  close(view.map.width, initial.width);
+  close(view.map.left, initial.left - 14);
+  close(view.map.top, initial.top + 27);
+  send('pointerdown', 40, 140);
+  send('pointerdown', 120, 140, 2);
+  send('pointermove', 160, 140, 2);
+  close(view.map.width, initial.width * 1.5);
+  send('pointerup', 40, 140);
+  send('pointerup', 160, 140, 2);
+  send('wheel', 80, 140, 1, { ctrlKey: true, deltaY: -10 });
+  assert.ok(view.map.width > initial.width * 1.5);
+});
+
+test('touch replay taps the moving player seen on contact, tolerates jitter and never selects on drag', () => {
+  for (const pointerType of ['touch', 'mouse']) {
+    const { drawing, view, send, radar, state, selected } = mountRadar({ board: false, touchMode: true });
+    drawing.open = false;
+    drawing.tool = 'pan';
+    const player = view.transform.point(state.data.frames[0].players[0]);
+    const x = player.x + 16, y = player.y;
+    const start = view.map;
+    send('pointerdown', x, y, 1, {pointerType});
+    state.data.frames[0].players[0].x -= 500;
+    radar.draw();
+    send('pointermove', x + 6, y, 1, {pointerType});
+    send('pointerup', x + 6, y, 1, {pointerType});
+    close(view.map.left, start.left);
+    assert.deepEqual(selected, ['alice']);
+    send('pointerdown', x, y, 1, {pointerType});
+    send('pointermove', x + 51, y, 1, {pointerType});
+    send('pointerup', x + 51, y, 1, {pointerType});
+    close(view.map.left, start.left + 51);
+    send('pointerdown', x, y, 1, {pointerType});
+    send('pointerup', x + 30, y, 1, {pointerType});
+    assert.deepEqual(selected, ['alice']);
+  }
 });
 
 test('Safari pinch uses cumulative scale only once and respects toolbar changes', () => {

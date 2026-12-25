@@ -84,6 +84,7 @@
   function clearError() { $('error-box').hidden = true; }
   function setLoading(loading, message = '', progress = 0) {
     state.loading = loading;
+    if (loading) cancelScrubs();
     search?.refresh();
     drawing?.updateAvailability();
     $('loading-state').hidden = !loading;
@@ -369,6 +370,12 @@
     if (!upper) throw new Error('底图读取失败');
     return { map, images: { upper, lower } };
   }
+  function updateMapNote() {
+    if (!state.map) return;
+    $('map-note').textContent = window.ReplayTouch?.enabled
+      ? '单指平移 · 双指缩放 · 轻点选中，重复点按切换重叠目标'
+      : state.images.lower ? '滚轮缩放 · 拖动平移 · 另一楼层淡化 · 道具效果为示意' : '滚轮缩放 · 拖动平移 · 点击选中（重叠可循环）· 道具效果为示意';
+  }
   async function loadMap(mapName, generation, signal) {
     const loadNumber = ++state.mapLoad;
     try {
@@ -379,7 +386,7 @@
       const lower = images.lower;
       $('map-name').textContent = map.displayName || mapName;
       $('floor-select').hidden = !lower;
-      $('map-note').textContent = lower ? '滚轮缩放 · 拖动平移 · 另一楼层淡化 · 道具效果为示意' : '滚轮缩放 · 拖动平移 · 点击选中（重叠可循环）· 道具效果为示意';
+      updateMapNote();
     } catch {
       if (generation !== state.generation || loadNumber !== state.mapLoad) return;
       state.map = null;
@@ -487,9 +494,44 @@
     resize();
   });
   $('skip-freeze')?.addEventListener('click', () => { const round = currentRound();if (round?.freezeEnd) seek(round.freezeEnd); });
-  $('round-timeline')?.addEventListener('input', e => {
-    const round = currentRound();
-    if (round) seek(Math.min(round.end - (round.index < state.data.rounds.length - 1 ? .001 : 0), round.start + Number(e.target.value)));
+  function seekRound(round, offset) {
+    if (!round || !state.data) return;
+    const next = state.data.rounds[round.index + 1];
+    const last = next ? Math.min(round.end, next.start) - .001 : round.end;
+    seek(clamp(round.start + Number(offset), round.start, last));
+  }
+  $('round-timeline')?.addEventListener('input', e => seekRound(currentRound(), e.target.value));
+  const scrubs = [];
+  function cancelScrubs() { for (const scrub of scrubs) scrub.cancel(); }
+  if (window.ReplayScrub) {
+    const enabled = () => !!window.ReplayTouch?.enabled;
+    for (const id of ['round-timeline', 'timeline']) {
+      let round, resume;
+      const scrub = window.ReplayScrub.bind({
+        slider: $(id), enabled: () => enabled() && !!state.data && !state.loading,
+        onStart() {
+          for (const other of scrubs) if (other !== scrub) other.cancel();
+          round = currentRound();
+          resume = state.playing;
+          setPlaying(false);
+        },
+        onInput(value) { if (id === 'timeline') seek(value); else seekRound(round, value); },
+        onEnd() {
+          if (state.loading || !state.data) return;
+          lastTime = performance.now();
+          if (resume && state.t < state.data.duration) setPlaying(true);
+          updateUI(true);
+        }
+      });
+      scrubs.push(scrub);
+    }
+    scrubs.push(window.ReplayScrub.bind({ slider: $('marker-size'), enabled, onInput: draw }));
+  }
+  window.addEventListener('replay-touch-change', () => {
+    cancelScrubs();
+    radar.cancelPointer();
+    updateMapNote();
+    resize();
   });
   $('utility-filter')?.addEventListener('change', () => updateUI(true));
   window.addEventListener('replay-icons-ready', () => {updateUI(true);draw();});

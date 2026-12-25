@@ -1,4 +1,7 @@
 {
+  "触控": "Touch",
+  "触控模式 · 放大按键，单指平移，双指缩放": "Touch mode · Larger controls, drag to pan, pinch to zoom",
+  "单指平移 · 双指缩放 · 轻点选中，重复点按切换重叠目标": "Drag to pan · Pinch to zoom · Tap to select, tap again to cycle",
   "空白战术板": "Blank board",
   "平移": "Pan",
   "画笔": "Pen",

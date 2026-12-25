@@ -26,7 +26,13 @@
     tooltip.className = 'radar-tooltip'; tooltip.hidden = true;
     canvas.parentElement.append(tooltip);
     canvas.tabIndex = 0;
-    canvas.setAttribute('aria-label', '战术地图：滚轮缩放，拖动平移，点击人物查看详情；加减键缩放，0 复位');
+    function describeMap() {
+      canvas.setAttribute('aria-label', window.ReplayTouch?.enabled
+        ? '战术地图 · 单指平移 · 双指缩放 · 轻点选中，重复点按切换重叠目标'
+        : '战术地图：滚轮缩放，拖动平移，点击人物查看详情；加减键缩放，0 复位');
+    }
+    describeMap();
+    window.addEventListener?.('replay-touch-change', describeMap);
     canvas.style.touchAction = 'none';
 
     function meta() {
@@ -83,7 +89,7 @@
     }
     function zoomAt(factor, anchor = { x: width / 2, y: height / 2 }) {
       if (!hasMap() || painting() || pointer || nativePinch) return;
-      placeMap(zoom * factor, transform().inverse(anchor), anchor, !drawingOpen());
+      placeMap(zoom * factor, transform().inverse(anchor), anchor, !touchNavigation());
     }
     function resize() {
       const rect = canvas.getBoundingClientRect(), ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -480,7 +486,11 @@
       drawing?.ink.draw(ctx, tr);
     }
     function eventPoint(e) { const r = canvas.getBoundingClientRect();return { x: e.clientX - r.left, y: e.clientY - r.top }; }
-    function nearby(p) { return hitTargets.filter(h => Math.hypot(h.x - p.x, h.y - p.y) <= h.radius).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)); }
+    function nearby(p, minRadius = 0) {
+      const distanceTo = h => Math.hypot(h.x - p.x, h.y - p.y);
+      return hitTargets.filter(h => distanceTo(h) <= Math.max(h.radius, minRadius))
+        .sort((a, b) => distanceTo(a) - distanceTo(b));
+    }
     function labelAt(p) {return labelTargets.findLast(b => p.x >= b.x && p.x <= b.x+b.w && p.y >= b.y && p.y <= b.y+b.h);}
     function showTooltip(p) {
       const s = getState(), label = labelAt(p), hits = label ? hitTargets.filter(h => h.kind === 'player' && String(h.data.id) === label.id) : nearby(p);
@@ -500,7 +510,7 @@
       return (s.data || s.board) && !s.loading;
     }
     function painting() { return drawing && drawing.tool !== 'pan'; }
-    function drawingOpen() { return drawing?.open || getState().board; }
+    function touchNavigation() { return window.ReplayTouch?.enabled || drawing?.open || getState().board; }
     function midpoint(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
     function distance(a, b) { return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)); }
     function release(id) {
@@ -523,7 +533,7 @@
       if (painting() || pointer || nativePinch) return;
       tooltip.hidden = true;
       // macOS can deliver a finger swipe as scrolling and a pinch as Ctrl+wheel.
-      if (drawingOpen() && !e.ctrlKey) {
+      if (touchNavigation() && !e.ctrlKey) {
         const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? height : 1;
         const scale = transform().scale;
         camera.x += (e.deltaX || 0) * unit / scale;
@@ -566,7 +576,16 @@
         return;
       }
       if (touch && e.isPrimary === false) return;
-      pointer = { ...p, pos: p, touch, cx: camera.x, cy: camera.y, id: e.pointerId, drawing: painting() };
+      const finger = touch || window.ReplayTouch?.enabled;
+      pointer = { ...p, pos: p, touch, cx: camera.x, cy: camera.y, id: e.pointerId,
+        drawing: painting(), threshold: finger ? 9 : 4 };
+      // Select what was under the finger on contact, even if the next frame
+      // has already moved that player away by the time the finger lifts.
+      if (finger && !pointer.drawing && !getState().board) {
+        pointer.tap = { label: labelAt(p), hits: nearby(p, 18) };
+        hoverPoint = hoveredId = null;
+        tooltip.hidden = true;
+      }
       dragging = false;
       canvas.setPointerCapture(e.pointerId);
       if (pointer.drawing) {
@@ -591,9 +610,9 @@
       } else if (pointer) {
         pointer.pos = p;
         const dx = p.x - pointer.x, dy = p.y - pointer.y;
-        if (Math.hypot(dx, dy) > 4) dragging = true;
+        if (Math.hypot(dx, dy) > pointer.threshold) dragging = true;
         if (dragging) {const scale = transform().scale;camera.x = pointer.cx - dx / scale;camera.y = pointer.cy - dy / scale;tooltip.hidden = true;canvas.style.cursor = 'grabbing';draw();}
-      } else if (painting() || getState().board || e.pointerType === 'touch') {
+      } else if (painting() || getState().board || e.pointerType === 'touch' || window.ReplayTouch?.enabled) {
         canvas.style.cursor = painting() ? 'crosshair' : 'grab';
       } else {hoverPoint = p;canvas.style.cursor = labelAt(p) || nearby(p).length ? 'pointer' : 'grab';showTooltip(p);}
     });
@@ -611,8 +630,9 @@
         const tr = transform();
         drawing.ink.end(tr.inverse(eventPoint(e)), tr.scale);
         draw();
-      } else if (!dragging && !getState().board) {
-        const p = eventPoint(e), s = getState(), label = labelAt(p), hits = nearby(p);
+      } else if (!dragging && !getState().board && distance(pointer, eventPoint(e)) <= pointer.threshold) {
+        const p = eventPoint(e), s = getState();
+        const { label, hits } = pointer.tap || { label: labelAt(p), hits: nearby(p) };
         const current = hits.findIndex(h => h.kind === 'player' ? String(h.data.id) === s.selectedId : h.data.id === s.utilityId);
         const next = hits[(current + 1) % hits.length];
         if (label) onSelect(label.id);
@@ -627,7 +647,7 @@
       canvas.addEventListener(type, e => { if (pointer?.id === e.pointerId || pinch?.id === e.pointerId) cancelPointer(); });
     }
     canvas.addEventListener('pointerleave', () => {tooltip.hidden = true;hoveredId = null;hoverPoint = null;});
-    canvas.addEventListener('dblclick', e => { if (!drawingOpen()) zoomAt(1.7, eventPoint(e)); });
+    canvas.addEventListener('dblclick', e => { if (!touchNavigation()) zoomAt(1.7, eventPoint(e)); });
     canvas.addEventListener('keydown', e => {
       if (painting()) return;
       if (e.key === '+' || e.key === '=') zoomAt(1.25);

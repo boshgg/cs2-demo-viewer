@@ -118,6 +118,39 @@
     cache.roundKey = '';
     if (cache.context) render(cache.context);
   });
+  // Keep the pressed button attached through the native click, even if playback
+  // changes ammo, player details or the kill feed before the finger lifts.
+  let press = null;
+  const panels = {
+    'roster-ct': 'roster', 'roster-t': 'roster', 'player-detail': 'detail',
+    'live-kill-feed': 'live', 'kill-feed': 'events', 'utility-feed': 'events'
+  };
+  for (const [id, panel] of Object.entries(panels)) {
+    $(id).addEventListener('pointerdown', e => {
+      if (!window.ReplayTouch?.enabled || e.isPrimary === false || e.button !== 0) return;
+      const button = e.target.closest('button');
+      if (button && !button.disabled) press = { id: e.pointerId, panel, button };
+    }, true);
+  }
+  function releasePress() {
+    if (!press) return;
+    press = null;
+    if (cache.context) render(cache.context);
+  }
+  document.addEventListener('pointerup', e => {
+    if (press?.id !== e.pointerId) return;
+    const pending = press;
+    // A cancelled tap or release outside the control may never produce a click.
+    setTimeout(() => { if (press === pending) releasePress(); }, 350);
+  }, true);
+  document.addEventListener('click', e => {
+    if (press?.button.contains(e.target)) releasePress();
+  });
+  document.addEventListener('pointercancel', e => {
+    if (press?.id === e.pointerId) releasePress();
+  }, true);
+  window.addEventListener?.('blur', releasePress);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releasePress(); });
   const movementDescriptions = new Map();
   function updateMovementDescription(description, player) {
     const label = window.ReplayMovement.label(player);
@@ -414,6 +447,7 @@
     clock.parentElement.className = className;
   }
   function reset() {
+    press = null;
     movementDescriptions.clear();
     cache.data = null; cache.roundKey = ''; cache.rosterKey = ''; cache.detailKey = ''; cache.liveKey = ''; cache.roundButtons = []; cache.selectedId = null; cache.kills = []; cache.utilities = []; cache.killRows = []; cache.utilityRows = []; cache.context = null;
     $('live-kill-feed').replaceChildren();
@@ -429,10 +463,13 @@
     cache.context = context;
     if (context.selectedId && String(context.selectedId) !== String(cache.selectedId)) setPanel('review', true);
     cache.selectedId = context.selectedId || null;
-    renderRoster(context);
-    renderDetail(context);
-    renderEvents(context);
-    renderLiveKills(context);
+    if (press?.panel !== 'roster') renderRoster(context);
+    if (press?.panel !== 'detail') renderDetail(context);
+    // Live kills read the round's cached events, so advance the two together.
+    if (press?.panel !== 'events') {
+      renderEvents(context);
+      if (press?.panel !== 'live') renderLiveKills(context);
+    }
     renderRounds(context);
   }
   window.ReplayReview = { render, reset };
