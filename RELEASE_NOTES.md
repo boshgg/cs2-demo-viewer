@@ -1,3 +1,9 @@
+## v4.21.0 · 地图绘图触控适配
+
+- 在回放绘图或空白战术板中选择「平移」，单指拖动地图，双指围绕指间中心缩放。松开一指后可继续拖动。
+- 画笔、线条、箭头、图标和橡皮擦会锁定地图，避免绘制时误移动或缩放。绘图工具栏打开时，普通滚动用于平移，支持 macOS 转发的滚动和捏合手势。
+- Select Pan to drag with one finger or pinch to zoom on the blank board and in replay drawing. Drawing tools lock the map. With the drawing toolbar open, scrolling pans the map in Pan mode.
+
 ## v4.20.0 · 回放瞄准方向
 
 - 2D 回放默认显示每名存活玩家的半透明瞄准扇形。CT 为蓝色，T 为金黄色。人物重叠或被选中时，扇形大小保持稳定。

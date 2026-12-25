@@ -41,7 +41,7 @@ function mountRadar({ board = true } = {}) {
     })
   };
   const drawing = {
-    tool: 'pen', color: '#66dacc',
+    open: true, tool: 'pen', color: '#66dacc',
     syncScope(active, floor) { assert.equal(active, state); view.floor = floor; },
     ink: {
       begin(tool, color, point, scale) { calls.push({ name: 'begin', tool, color, point, scale }); },
@@ -59,12 +59,16 @@ function mountRadar({ board = true } = {}) {
   });
   radar.resize();
   calls.length = 0;
-  function send(type, x, y, pointerId = 1) {
+  function send(type, x, y, pointerId = 1, extra = {}) {
     if (type === 'lostpointercapture' || type === 'pointercancel') captured.delete(pointerId);
+    const pointer = type.startsWith('pointer') || type === 'lostpointercapture';
+    let prevented = false;
     events.get(type)({
-      pointerId, isPrimary: pointerId === 1, pointerType: 'touch', button: 0,
-      clientX: rect.left + x, clientY: rect.top + y, preventDefault() {}, deltaY: -330
+      ...(pointer ? { pointerId, isPrimary: pointerId === 1, pointerType: 'touch' } : {}),
+      clientX: rect.left + x, clientY: rect.top + y, button: 0,
+      preventDefault() { prevented = true; }, deltaY: -330, deltaX: 0, deltaMode: 0, ...extra
     });
+    return prevented;
   }
   return { radar, rect, state, view, calls, send, drawing, selected, captured };
 }
@@ -88,7 +92,11 @@ test('touch drawing on a standalone map follows its image after zoom, pan, floor
   assert.equal(view.floor, 'upper');
   const initial = view.map;
   drawing.tool = 'pan';
-  send('wheel', 85, 115);
+  send('pointerdown', 85, 115);
+  send('pointerdown', 185, 115, 2);
+  send('pointermove', 245, 115, 2);
+  send('pointerup', 245, 115, 2);
+  send('pointerup', 85, 115);
   radar.draw();
   const zoomed = view.map;
   assert.ok(zoomed.width > initial.width);
@@ -177,4 +185,149 @@ test('replay markers accept stamps without selecting a player and return to norm
   send('pointerup', x, y);
   assert.deepEqual(selected, ['alice']);
   assert.deepEqual(calls.map(c => c.name), ['begin', 'end']);
+});
+
+for (const board of [true, false]) {
+  const mode = board ? 'board' : 'replay';
+  test(mode + ' pans with one finger, scales at the moving midpoint, then resumes dragging without a jump', () => {
+    const { view, send, drawing, calls, captured, selected } = mountRadar({ board });
+    drawing.tool = 'pan';
+    const start = view.map;
+    send('pointerdown', 100, 90);
+    send('pointermove', 100, 130);
+    close(view.map.width, start.width);
+    close(view.map.top, start.top + 40);
+    close(view.map.left, start.left);
+
+    const before = view.map;
+    send('pointerdown', 160, 210, 2);
+    send('pointermove', 90, 120);
+    send('pointermove', 210, 280, 2);
+    // Separation doubles from 100 to 200 while the midpoint goes (130,170) -> (150,200).
+    const zoomed = view.map;
+    close(zoomed.width, before.width * 2);
+    close(zoomed.height, before.height * 2);
+    close(zoomed.left + (130 - before.left) * 2, 150);
+    close(zoomed.top + (170 - before.top) * 2, 200);
+
+    // Exercise both lift orders, including continuation with the non-primary touch.
+    const [lift, keep] = board ? [[90, 120, 1], [210, 280, 2]] : [[210, 280, 2], [90, 120, 1]];
+    send('pointerup', ...lift);
+    send('lostpointercapture', ...lift);
+    const [x, y, id] = keep;
+    send('pointermove', x + 17, y - 12, id);
+    send('pointerup', x + 17, y - 12, id);
+    close(view.map.width, zoomed.width);
+    close(view.map.left, zoomed.left + 17);
+    close(view.map.top, zoomed.top - 12);
+    assert.equal(captured.size, 0);
+    assert.deepEqual(calls, []);
+    assert.deepEqual(selected, []);
+  });
+
+  test(mode + ' drawing and stamping lock the map against extra touches, wheel and double click', () => {
+    for (const tool of ['pen', 'straight-arrow', 'smoke']) {
+      const { radar, view, send, drawing, calls, selected } = mountRadar({ board });
+      drawing.tool = tool;
+      const start = view.map;
+      send('pointerdown', 95, 130);
+      send('pointerdown', 175, 130, 2);
+      send('pointermove', 275, 180, 2);
+      send('pointermove', 80, 145);
+      send('pointerup', 275, 180, 2);
+      send('pointerup', 80, 145);
+      assert.deepEqual(calls.map(c => c.name), ['begin', 'move', 'end']);
+      assert.equal(calls[0].tool, tool);
+      checkProjection(view, calls[0], 95, 130);
+      checkProjection(view, calls[2], 80, 145);
+      assert.deepEqual(view.map, start, tool);
+      assert.deepEqual(selected, []);
+      send('dblclick', 80, 145);
+      send('wheel', 80, 145);
+      radar.draw();
+      assert.deepEqual(view.map, start, tool);
+    }
+  });
+}
+
+test('multi-touch never selects a player and cancelled gestures release the map for the next tap', () => {
+  for (const finish of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    const { rect, drawing, send, captured, selected } = mountRadar({ board: false });
+    drawing.tool = 'pan';
+    const x = rect.width / 2, y = rect.height / 2;
+    send('pointerdown', x, y);
+    send('pointerdown', x + 70, y, 2);
+    send(finish, x + 70, y, 2);
+    send('pointerup', x, y);
+    assert.deepEqual(selected, [], finish);
+    assert.equal(captured.size, 0);
+    send('pointerdown', x, y);
+    send('pointerup', x, y);
+    assert.deepEqual(selected, ['alice']);
+  }
+});
+
+test('scroll input pans in the drawing toolbar, Ctrl+wheel zooms, regular replay keeps wheel zoom', () => {
+  const { drawing, view, send } = mountRadar({ board: false });
+  drawing.tool = 'pan';
+  const start = view.map;
+  assert.ok(send('wheel', 105, 160, 1, {deltaX: 26, deltaY: -31}));
+  close(view.map.width, start.width);
+  close(view.map.left, start.left - 26);
+  close(view.map.top, start.top + 31);
+  const before = view.map;
+  assert.ok(send('wheel', 105, 160, 1, {ctrlKey: true, deltaY: -20}));
+  assert.ok(view.map.width > before.width);
+  close((105 - view.map.left) / view.map.width, (105 - before.left) / before.width);
+  close((160 - view.map.top) / view.map.height, (160 - before.top) / before.height);
+  const zoomed = view.map.width;
+  drawing.open = false;
+  send('wheel', 105, 160);
+  assert.ok(view.map.width > zoomed);
+});
+
+test('Safari pinch uses cumulative scale only once and respects toolbar changes', () => {
+  const { radar, drawing, view, send } = mountRadar();
+  drawing.tool = 'pan';
+  const initial = view.map;
+  assert.ok(send('gesturestart', 80, 140));
+  assert.ok(send('gesturechange', 80, 140, 1, {scale: 1.2}));
+  close(view.map.width, initial.width * 1.2);
+  send('gesturechange', 80, 140, 1, {scale: 2});
+  send('wheel', 80, 140, 1, {ctrlKey: true});
+  close(view.map.width, initial.width * 2);
+  close(view.map.left, 80 - (80 - initial.left) * 2);
+  assert.ok(send('gestureend', 80, 140));
+  const zoomed = view.map;
+  for (const tool of ['pen', 'line', 'arrow', 'straight-arrow', 'smoke', 'death', 'erase']) {
+    drawing.tool = tool;
+    radar.cancelPointer();
+    assert.ok(send('wheel', 80, 140, 1, {ctrlKey: true}));
+    assert.ok(send('gesturestart', 80, 140));
+    assert.ok(send('gesturechange', 80, 140, 1, {scale: 2}));
+    assert.ok(send('gestureend', 80, 140));
+    send('keydown', 80, 140, 1, {key:'0'});
+    radar.zoomAt(1.3);
+    radar.draw();
+    assert.deepEqual(view.map, zoomed);
+  }
+});
+
+test('switching away from Pan releases both contacts and ignores stale input', () => {
+  const { radar, drawing, view, send, captured, calls } = mountRadar();
+  drawing.tool = 'pan';
+  send('pointerdown', 85, 100);
+  send('pointerdown', 190, 100, 2);
+  send('pointermove', 220, 100, 2);
+  const before = view.map;
+  drawing.tool = 'pen';
+  radar.cancelPointer();
+  assert.equal(captured.size, 0);
+  send('pointermove', 200, 230, 2);
+  send('pointerup', 85, 100);
+  send('pointerup', 200, 230, 2);
+  send('pointerdown', 85, 100);
+  send('pointerup', 105, 155);
+  assert.deepEqual(calls.map(c => c.name), ['begin', 'end']);
+  assert.deepEqual(view.map, before);
 });

@@ -139,7 +139,11 @@
           button.setAttribute('aria-pressed', String(id === name || (id === 'stamps' && !!stamps[name])));
         }
       }
-      $('ink-current').textContent = stamps[name] || tools[name][0];
+      const locked = !panel.hidden && name !== 'pan';
+      $('ink-current').textContent = name === 'pan' ? '单指平移 · 双指缩放' : (stamps[name] || tools[name][0]) + ' · 地图已锁定';
+      for (const id of ['zoom-in', 'zoom-out', 'zoom-reset', 'board-zoom-in', 'board-zoom-out', 'board-zoom-reset']) {
+        $(id).disabled = locked;
+      }
       if (!menu.hidden) {
         menuOpen(false);
         buttons.get('stamps').focus();
@@ -210,7 +214,7 @@
     function setOpen(open) {
       panel.hidden = !open;
       replayLabel ||= canvas.getAttribute('aria-label');
-      canvas.setAttribute('aria-label', open ? '战术绘图：拖动绘制线条，点击放置标记，选择平移工具移动地图。' : replayLabel);
+      canvas.setAttribute('aria-label', open ? '战术绘图。选中平移后单指拖动、双指缩放。绘制和放置标记时地图锁定。' : replayLabel);
       initialized ||= open;
       toggle.setAttribute('aria-expanded', String(open));
       toggle.querySelector('span').textContent = open ? '完成绘图' : '绘图';
@@ -310,7 +314,7 @@
     });
     $('board-zoom-in').addEventListener('click', () => getRadar().zoomAt(1.3));
     $('board-zoom-out').addEventListener('click', () => getRadar().zoomAt(1 / 1.3));
-    $('board-zoom-reset').addEventListener('click', () => getRadar().reset());
+    $('board-zoom-reset').addEventListener('click', () => { if (tool === 'pan') getRadar().reset(); });
     $('empty-board').addEventListener('click', openBoard);
     $('board-open').addEventListener('click', openBoard);
     $('board-back').addEventListener('click', leaveBoard);
@@ -328,7 +332,9 @@
         if (!menu.hidden) {
           menuOpen(false);
           buttons.get('stamps').focus();
-        } else if (!ink.cancel()) {
+        } else if (ink.cancel()) {
+          getRadar().cancelPointer();
+        } else {
           if (board) leaveBoard();
           else setOpen(false);
         }
@@ -342,6 +348,7 @@
     return {
       ink, syncScope, close, updateAvailability,
       get board() { return board; },
+      get open() { return !panel.hidden; },
       get tool() { return panel.hidden ? 'pan' : tool; },
       get color() { return picker.value; }
     };

@@ -44,7 +44,7 @@
     state.utilityId = id || null;
     state.selectedId = null;
     if (id && $('utility-filter')) $('utility-filter').value = 'all';
-    if (id) {
+    if (id && (!drawing || drawing.tool === 'pan')) {
       const u = state.data.utilities.find(u => u.id === id);
       if (u && state.images.lower && Number.isFinite(state.map?.lowerMaxZ)) $('floor-select').value = u.z < state.map.lowerMaxZ ? 'lower' : 'upper';
       radar.focusUtility(id);
@@ -479,7 +479,7 @@
   $('next-round').addEventListener('click', () => changeRound(1));
   $('backward').addEventListener('click', () => seek(state.t - 5));
   $('forward').addEventListener('click', () => seek(state.t + 5));
-  $('floor-select').addEventListener('change', draw);
+  $('floor-select').addEventListener('change', () => { radar.cancelPointer(); draw(); });
   $('focus-mode')?.addEventListener('click', () => {
     const focused = document.body.classList.toggle('focus-mode');
     $('focus-mode').setAttribute('aria-pressed', String(focused));
@@ -505,7 +505,10 @@
   window.addEventListener('dragover', (event) => {if (event.dataTransfer.types.includes('Files')) {event.preventDefault();event.dataTransfer.dropEffect = 'copy';}});
   window.addEventListener('dragleave', (event) => {event.preventDefault();dragDepth = Math.max(0, dragDepth - 1);if (!dragDepth) $('drop-overlay').hidden = true;});
   window.addEventListener('drop', (event) => {event.preventDefault();dragDepth = 0;$('drop-overlay').hidden = true;const files = event.dataTransfer.files;if (files.length > 1) error('一次请选择一个 .dem 文件。');else if (files.length) void importFile(files[0]);});
-  document.addEventListener('visibilitychange', () => {lastTime = performance.now();});
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) radar.cancelPointer();
+    lastTime = performance.now();
+  });
   function loop(now) {
     const elapsed = lastTime ? Math.min((now - lastTime) / 1000, .25) : 0;
     lastTime = now;

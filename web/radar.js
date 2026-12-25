@@ -21,6 +21,7 @@
     let width = 800, height = 600, zoom = 1, camera = { x: 512, y: 512 };
     let imageKey = null, extent = { x: 0, y: 0, w: 1024, h: 1024 };
     let pointer = null, dragging = false, hoveredId = null, hoverPoint = null, hitTargets = [], labelTargets = [], lastDrawTime = null;
+    let pinch = null, nativePinch = null;
     const tooltip = document.createElement('div');
     tooltip.className = 'radar-tooltip'; tooltip.hidden = true;
     canvas.parentElement.append(tooltip);
@@ -71,12 +72,18 @@
       const label = $(getState().board ? 'board-zoom-reset' : 'zoom-label');
       if (label) label.textContent = `${Math.round(zoom * 100)}%`;
     }
-    function zoomAt(factor, anchor = { x: width / 2, y: height / 2 }) {
-      if (!hasMap() || pointer) return;
-      const before = transform().inverse(anchor); zoom = clamp(zoom * factor, 1, 8);
-      const after = transform().inverse(anchor); camera.x += before.x - after.x; camera.y += before.y - after.y;
-      if (zoom === 1) camera = { x: extent.x + extent.w / 2, y: extent.y + extent.h / 2 };
+    // Pin the same map coordinate under the fingers, even if their midpoint moves.
+    function placeMap(nextZoom, mapPoint, screenPoint, recenter = false) {
+      zoom = clamp(nextZoom, 1, 8);
+      const scale = transform().scale;
+      camera = recenter && zoom === 1
+        ? { x: extent.x + extent.w / 2, y: extent.y + extent.h / 2 }
+        : { x: mapPoint.x + (width / 2 - screenPoint.x) / scale, y: mapPoint.y + (height / 2 - screenPoint.y) / scale };
       updateZoom(); draw();
+    }
+    function zoomAt(factor, anchor = { x: width / 2, y: height / 2 }) {
+      if (!hasMap() || painting() || pointer || nativePinch) return;
+      placeMap(zoom * factor, transform().inverse(anchor), anchor, !drawingOpen());
     }
     function resize() {
       const rect = canvas.getBoundingClientRect(), ratio = Math.min(window.devicePixelRatio || 1, 2);
@@ -85,12 +92,14 @@
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0); draw();
     }
     function revealPlayer(id) {
+      if (painting()) return;
       const s = getState(), p = s.data?.frames[s.frameIndex].players.find(p => String(p.id) === id);
       if (!validPoint(p)) return;
       const tr = transform(), pos = tr.point(p);
       if (pos.x < 25 || pos.x > width - 25 || pos.y < 25 || pos.y > height - 25) camera = tr.inverse(pos);
     }
     function focusUtility(id) {
+      if (painting()) return;
       const u = getState().data?.utilities.find(u => u.id === id);
       if (!u || zoom === 1) return;
       const points = [...(u.path || []), ...(u.detonated ? [u] : [])].filter(validPoint);
@@ -491,12 +500,19 @@
       return (s.data || s.board) && !s.loading;
     }
     function painting() { return drawing && drawing.tool !== 'pan'; }
+    function drawingOpen() { return drawing?.open || getState().board; }
+    function midpoint(a, b) { return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+    function distance(a, b) { return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)); }
+    function release(id) {
+      if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    }
     function cancelPointer() {
-      const active = pointer;
-      pointer = null;
+      const active = pointer, second = pinch;
+      pointer = pinch = nativePinch = null;
       dragging = false;
       if (active?.drawing) drawing.ink.cancel();
-      if (active && canvas.hasPointerCapture(active.id)) canvas.releasePointerCapture(active.id);
+      if (active) release(active.id);
+      if (second) release(second.id);
       tooltip.hidden = true;
       hoveredId = hoverPoint = null;
       canvas.style.cursor = painting() ? 'crosshair' : 'grab';
@@ -504,13 +520,53 @@
     canvas.addEventListener('wheel', e => {
       if (!hasMap()) return;
       e.preventDefault();
-      zoomAt(Math.exp(-e.deltaY * .0015), eventPoint(e));
+      if (painting() || pointer || nativePinch) return;
       tooltip.hidden = true;
+      // macOS can deliver a finger swipe as scrolling and a pinch as Ctrl+wheel.
+      if (drawingOpen() && !e.ctrlKey) {
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? height : 1;
+        const scale = transform().scale;
+        camera.x += (e.deltaX || 0) * unit / scale;
+        camera.y += e.deltaY * unit / scale;
+        draw();
+      } else {
+        zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .0015)), eventPoint(e));
+      }
     }, { passive: false });
+    // Safari reports a cumulative scale. Never apply it on top of touch pointers.
+    for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
+      canvas.addEventListener(type, e => {
+        if (!hasMap()) return;
+        e.preventDefault();
+        if (type === 'gestureend') { nativePinch = null; return; }
+        if (painting() || pointer) return;
+        const point = eventPoint(e);
+        const center = point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height
+          ? point : { x: width / 2, y: height / 2 };
+        if (type === 'gesturestart') {
+          nativePinch = { zoom, anchor: transform().inverse(center) };
+          tooltip.hidden = true;
+        } else if (nativePinch && Number.isFinite(e.scale) && e.scale > 0) {
+          placeMap(nativePinch.zoom * e.scale, nativePinch.anchor, center);
+        }
+      }, { passive: false });
+    }
     canvas.addEventListener('pointerdown', e => {
-      if (!hasMap() || pointer || e.button !== 0) return;
-      const p = eventPoint(e);
-      pointer = { ...p, cx: camera.x, cy: camera.y, id: e.pointerId, drawing: painting() };
+      if (!hasMap() || e.button !== 0) return;
+      // A new contact can follow a native gesture whose end landed outside the canvas.
+      nativePinch = null;
+      const p = eventPoint(e), touch = e.pointerType === 'touch';
+      if (pointer) {
+        if (!touch || !pointer.touch || pointer.drawing || painting() || pinch || pointer.id === e.pointerId) return;
+        pinch = { id: e.pointerId, pos: p, zoom, span: distance(pointer.pos, p),
+          anchor: transform().inverse(midpoint(pointer.pos, p)) };
+        canvas.setPointerCapture(e.pointerId);
+        dragging = true;
+        tooltip.hidden = true;
+        return;
+      }
+      if (touch && e.isPrimary === false) return;
+      pointer = { ...p, pos: p, touch, cx: camera.x, cy: camera.y, id: e.pointerId, drawing: painting() };
       dragging = false;
       canvas.setPointerCapture(e.pointerId);
       if (pointer.drawing) {
@@ -522,20 +578,34 @@
       }
     });
     canvas.addEventListener('pointermove', e => {
-      if (pointer && pointer.id !== e.pointerId) return;
+      if (pointer && pointer.id !== e.pointerId && pinch?.id !== e.pointerId) return;
       const p = eventPoint(e);
-      if (pointer?.drawing) {
+      if (pinch) {
+        if (pointer.id === e.pointerId) pointer.pos = p;
+        else pinch.pos = p;
+        placeMap(pinch.zoom * distance(pointer.pos, pinch.pos) / pinch.span,
+          pinch.anchor, midpoint(pointer.pos, pinch.pos));
+      } else if (pointer?.drawing) {
         const tr = transform();
         drawing.ink.move(tr.inverse(p), tr.scale);
       } else if (pointer) {
+        pointer.pos = p;
         const dx = p.x - pointer.x, dy = p.y - pointer.y;
         if (Math.hypot(dx, dy) > 4) dragging = true;
         if (dragging) {const scale = transform().scale;camera.x = pointer.cx - dx / scale;camera.y = pointer.cy - dy / scale;tooltip.hidden = true;canvas.style.cursor = 'grabbing';draw();}
-      } else if (painting() || getState().board) {
+      } else if (painting() || getState().board || e.pointerType === 'touch') {
         canvas.style.cursor = painting() ? 'crosshair' : 'grab';
       } else {hoverPoint = p;canvas.style.cursor = labelAt(p) || nearby(p).length ? 'pointer' : 'grab';showTooltip(p);}
     });
     canvas.addEventListener('pointerup', e => {
+      if (pinch && (pointer.id === e.pointerId || pinch.id === e.pointerId)) {
+        const keep = pointer.id === e.pointerId ? pinch : pointer;
+        // Rebase a one-finger drag without turning the last lift into a tap.
+        pointer = { ...keep.pos, pos: keep.pos, touch: true, cx: camera.x, cy: camera.y, id: keep.id, drawing: false };
+        pinch = null;
+        release(e.pointerId);
+        return;
+      }
       if (!pointer || pointer.id !== e.pointerId) return;
       if (pointer.drawing) {
         const tr = transform();
@@ -551,17 +621,24 @@
         else onSelect(null);
       }
       pointer = null;dragging = false;canvas.style.cursor = painting() ? 'crosshair' : 'grab';
-      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+      release(e.pointerId);
     });
     for (const type of ['pointercancel', 'lostpointercapture']) {
-      canvas.addEventListener(type, e => { if (pointer?.id === e.pointerId) cancelPointer(); });
+      canvas.addEventListener(type, e => { if (pointer?.id === e.pointerId || pinch?.id === e.pointerId) cancelPointer(); });
     }
     canvas.addEventListener('pointerleave', () => {tooltip.hidden = true;hoveredId = null;hoverPoint = null;});
-    canvas.addEventListener('dblclick', e => { if (!painting()) zoomAt(1.7, eventPoint(e)); });
-    canvas.addEventListener('keydown', e => {if (e.key === '+' || e.key === '=') zoomAt(1.25);else if (e.key === '-') zoomAt(.8);else if (e.key === '0') reset();else return;e.preventDefault();});
+    canvas.addEventListener('dblclick', e => { if (!drawingOpen()) zoomAt(1.7, eventPoint(e)); });
+    canvas.addEventListener('keydown', e => {
+      if (painting()) return;
+      if (e.key === '+' || e.key === '=') zoomAt(1.25);
+      else if (e.key === '-') zoomAt(.8);
+      else if (e.key === '0') reset();
+      else return;
+      e.preventDefault();
+    });
     $('zoom-in')?.addEventListener('click', () => zoomAt(1.3));
     $('zoom-out')?.addEventListener('click', () => zoomAt(1 / 1.3));
-    $('zoom-reset')?.addEventListener('click', () => {reset();draw();});
+    $('zoom-reset')?.addEventListener('click', () => { if (!painting()) { reset(); draw(); } });
     return { draw, resize, reset, zoomAt, cancelPointer, revealPlayer, focusUtility };
   }
   window.ReplayRadar = { create };
