@@ -121,7 +121,7 @@
       }
       gl.linkProgram(prog);
       if (!gl.getProgramParameter(prog,gl.LINK_STATUS)) {
-        const reason=gl.getProgramInfoLog(prog);
+        const reason=[gl.getProgramInfoLog(prog),...gl.getAttachedShaders(prog).map(s=>gl.getShaderInfoLog(s))].filter(Boolean).join(' ');
         gl.deleteProgram(prog);
         throw new Error('shader '+reason);
       }
@@ -132,6 +132,7 @@
     }
     const map=program(mapVS,mapFS,['vp','eye','sky','palette[0]']);
     const rig=program(rigVS,rigFS,['vp','reveal']);
+    const effects=root.SceneEffects.create(gl,program);
     function allocate() {
       const vao=gl.createVertexArray();
       gl.bindVertexArray(vao);
@@ -166,11 +167,12 @@
     gl.enable(gl.DEPTH_TEST);
     gl.clearColor(...sky,1);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-    function clear() { release(world); world=null; counts=offsets=null; }
+    function clear() { effects.clear();release(world); world=null; counts=offsets=null; }
     function upload(mesh,name) {
       clear();
       world=allocate();
       world.chunks=mesh.chunks;
+      world.geometry=mesh;
       counts=new Int32Array(mesh.chunks.length);
       offsets=new Int32Array(mesh.chunks.length);
       buffer(world,mesh.positions);
@@ -199,6 +201,7 @@
     function render(sample,cam,mode,xray) {
       if (!world || !cam || gl.isContextLost()) return;
       gl.viewport(0,0,canvas.width,canvas.height);
+      const hasEffects=effects.begin(sample,cam,canvas.width,canvas.height,world.geometry);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);
       gl.useProgram(map.prog);
       gl.uniformMatrix4fv(map.vp,false,cam.matrix);
@@ -228,6 +231,10 @@
       }
       gl.uniform1i(rig.reveal,0);
       drawGroups(groups,!xray);
+      if (hasEffects) {
+        effects.finish(sample,cam);
+        gl.useProgram(rig.prog);
+      }
       if (mode==='pov') {
         gl.clear(gl.DEPTH_BUFFER_BIT);
         const hands = root.ScenePose.view([0,0,0],0,0,cam.aspect,1,.3,128);
@@ -238,6 +245,7 @@
     }
     function dispose() {
       clear();
+      effects.dispose();
       for (const d of dyn) release(d);
       for (const p of programs) gl.deleteProgram(p);
     }

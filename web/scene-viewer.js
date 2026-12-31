@@ -15,6 +15,7 @@
     const camera={mode:'pov',yaw:0,pitch:14,distance:112,free:null};
     let enabled=visibility(), xray=true, managing=false, dirty=true, activeMap='', source='', status='idle', reparse;
     let worker, background, timer, importTimer, notification, sampleAt, mesh, renderer, percent=0, automatic=false;
+    let sampleGround=new WeakMap();
     let width=0,height=0,scale=1,lastTime=-1,lastSelection=null,previous=0;
     const ready=()=>status==='ready' && mesh && renderer;
     const selectedMap=()=>String(state.data?.map||'').toLowerCase();
@@ -78,6 +79,7 @@
       $('scene-forget').hidden=source!=='cached' || busy();
       $('scene-forget').textContent=packInfo()?'清除本机版本并使用在线地图':'清除此地图缓存';
       $('scene-usage').hidden=!ready();
+      $('scene-coverage').hidden=!ready();
       $('scene-map').textContent=state.map?.displayName || activeMap;
       $('scene-message').textContent=message();
       $('scene-filename').textContent=activeMap+'.vpk';
@@ -119,14 +121,24 @@
       }
       dirty=true;
     }
+    function groundOffset(p) {
+      const drop=root.SceneGeometry.obstruction(mesh,[p.x,p.y,48],[0,0,-1],800);
+      return drop<800 ? 48-drop : 0;
+    }
+    function samplePoint(p) {
+      if (!sampleGround.has(p)) sampleGround.set(p,{...p,z:p.z+groundOffset(p)});
+      return sampleGround.get(p);
+    }
     function sample() {
       const s=sampleAt(state.frameIndex,state.t,state.selectedId);
       // The bundled 2D sample has no floor elevations. Ground it only for
       // the synthetic preview. Never alter the recorded coordinates of a demo.
       if (state.data.synthetic && mesh) {
-        for (const p of s.actors) {
-          const drop=root.SceneGeometry.obstruction(mesh,[p.x,p.y,48],[0,0,-1],800);
-          if (drop<800) p.z+=48-drop;
+        for (const p of s.actors) p.z+=groundOffset(p);
+        s.props=s.props.map(p=>({...p,z:p.z+groundOffset(p)}));
+        for (const e of s.effects) {
+          e.origin=samplePoint(e.origin);
+          if (e.cells) e.cells=e.cells.map(samplePoint);
         }
       }
       return s;
@@ -164,6 +176,7 @@
         sync();
         draw(true);
       } catch (e) {
+        if (e.message?.startsWith('shader ')) console.warn(e.message);
         renderer?.dispose();
         mesh=renderer=null;
         status=e.message==='webgl'?'webgl':'gpu';
@@ -210,6 +223,7 @@
           if (data.type!=='ready') return;
           stopWorker();
           mesh=data.world;
+          sampleGround=new WeakMap();
           initialize();
         };
         task.onerror=()=>{if (worker===task) failure('format');};

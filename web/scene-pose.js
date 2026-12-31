@@ -30,7 +30,7 @@
       matrix[12+j] = -matrix[j]*eye[0]-matrix[j+4]*eye[1]-matrix[j+8]*eye[2];
     }
     matrix[14] -= 2*far*near/(far-near);
-    return {eye, yaw, pitch, aspect, ...basis, matrix, near};
+    return {eye, yaw, pitch, aspect, ...basis, matrix, near, far, sx, sy};
   }
 
   function project(camera,x,y,z) {
@@ -71,12 +71,54 @@
     }
     return index;
   }
+  const position = p=>Number.isFinite(p?.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
+  const fireType = type=>type==='molotov' || type==='incendiary' || type==='fire';
+  function sampleEffects(u,t,data,effects,blind) {
+    if (!u.detonated || !Number.isFinite(u.detonate) || t<u.detonate || !position(u)) return;
+    const age=t-u.detonate, left=u.end-t;
+    if (u.type==='flash') {
+      // Blindness is per victim and can outlast the brief detonation by seconds.
+      for (const v of u.flashVictims || []) {
+        const remaining=v.time+v.duration-t;
+        if (!(remaining>0 && t>=v.time && v.duration>0)) continue;
+        const id=String(v.id);
+        if (blind.has(id) && blind.get(id).remaining>=remaining) continue;
+        const at=data.frames[before(data.frames,v.time)];
+        const target=at?.round===u.round && at.players?.find(p=>String(p.id)===id);
+        blind.set(id,{id,remaining,duration:v.duration,origin:u,
+          target:position(target)?{x:target.x,y:target.y,z:target.z+height(target)}:null});
+      }
+    }
+    if (!(left>0)) return;
+    const effect={type:u.type,origin:u,age,left};
+    if (u.type==='smoke') {
+      // Same review convention as the radar. A demo has no per-voxel smoke field.
+      effect.radius=144*cap(.15+age*1.8,.15,1);
+      effect.opacity=cap(left/1.5,0,1);
+    } else if (fireType(u.type)) {
+      if (u.burnObserved && t<u.burnStart) return;
+      const frames=u.fireFrames || [];
+      const fire=frames[before(frames,t)];
+      if (frames.length && !fire?.points?.length) return;
+      effect.cells=fire?.points.filter(position) || [];
+      if (frames.length && !effect.cells.length) return;
+      // Never invent a pool of fire for old recordings with no cell history.
+      effect.radius=effect.cells.length ? 27 : 0;
+      effect.type='fire';
+    } else if (u.type==='he') {
+      effect.radius=350;
+      effect.hits=(data.damage || []).filter(d=>d.round===u.round && d.attackerId && u.ownerId &&
+        String(d.attackerId)===String(u.ownerId) && d.damage>0 && Math.abs(d.t-u.detonate)<.12 &&
+        d.t<=t && /^(?:he[ -]?(?:grenade)?|high explosive grenade)$/i.test(d.weapon));
+    } else if (u.type!=='flash') return;
+    effects.push(effect);
+  }
   function timeline(data) {
     const utilities = byRound(data.utilities);
     return function sample(i,t,selected) {
       const shots = data.shots || [];
       const a = data.frames[i], next = data.frames[i+1], b = a.round === next?.round ? next : a;
-      const actors = [], props = [];
+      const actors = [], props = [], effects=[], blind=new Map();
       for (let j=0;j<a.players.length;j++) {
         const p = a.players[j];
         if (p.connected === false || (p.team !== 2 && p.team !== 3)) continue;
@@ -92,20 +134,28 @@
       }
       const seen = new Set();
       for (const u of utilities.get(a.round) || []) {
+        if (u.detonated && t>=u.detonate && u.type!=='decoy') {
+          seen.add(u.id);
+          if (t<u.end || u.type==='flash') sampleEffects(u,t,data,effects,blind);
+          continue;
+        }
         if (t < u.start || t >= u.end || !(u.path?.length)) continue;
         const k = before(u.path,t);
         if (k<0) continue;
         const p = u.path[k], q = u.path[k+1] || p;
         const m = q.t>p.t ? cap((t-p.t)/(q.t-p.t),0,1) : 0;
-        const effect = !!u.detonated && t>=u.detonate;
-        if (effect && !['smoke','molotov','incendiary','fire'].includes(u.type) && t-u.detonate>.3) continue;
-        props.push({type:u.type, effect, x:effect?u.x:lerp(p.x,q.x,m), y:effect?u.y:lerp(p.y,q.y,m),
-          z:effect?u.z:lerp(p.z,q.z,m)});
+        if (u.detonated && t>=u.detonate) props.push(u);
+        else props.push({type:u.type,x:lerp(p.x,q.x,m),y:lerp(p.y,q.y,m),z:lerp(p.z,q.z,m)});
         seen.add(u.id);
       }
       for (const g of a.grenades || []) if (!seen.has(g.id)) props.push(g);
       if (a.bomb && (a.bomb.state==='dropped' || a.bomb.state==='planted')) props.push({ ...a.bomb, type:'c4' });
-      return {time:t, frame:a, focus, actors, props};
+      for (const p of actors) {
+        if (blind.has(p.id) || !p.alive || !Number.isFinite(p.raw.flash)) continue;
+        const remaining=p.raw.flash-Math.max(0,t-a.t);
+        if (remaining>0) blind.set(p.id,{id:p.id,remaining,duration:p.raw.flash});
+      }
+      return {time:t, frame:a, focus, actors, props, effects, blind};
     };
   }
 

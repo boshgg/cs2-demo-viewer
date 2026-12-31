@@ -1,3 +1,10 @@
+## v5.4.0 · 3D 道具覆盖与受影响选手
+
+- 在第一人称、跟随和自由视角查看烟幕、燃烧区域、手雷冲击和闪光爆点。小地图同步显示范围。拖动、暂停和跳回合直接还原当前时刻。
+- 燃烧区域跟随录像中的火点扩散与熄灭。手雷标出实际扣血，闪光按各人受闪时长显示恢复进度。关闭透视后隐藏穿墙标注。
+- 烟雾和高爆手雷的可视范围按爆点、静态掩体与场景深度估算，仅作复盘参考。缺少火点记录时只标出燃烧起点。
+- 3D replay now shows smoke, active fire cells, HE coverage and individual flash recovery on the timeline and radar. Smoke and blast areas are estimates. Damage and flash events come from the demo.
+
 ## v5.3.0 · 网页版自动加载 3D 地图
 
 - 手机、平板和电脑浏览器点 **3D** 即可加载网站提供的当前地图，在线录像和浏览器离线录像都能使用。无需在手机上安装 CS2 或准备 VPK。

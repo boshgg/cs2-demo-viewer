@@ -14,6 +14,7 @@
   "拖动转向，WASD 移动，Q 和 E 升降": "Drag to look, WASD to move, Q and E to descend and climb",
   "透视与选手名称": "X-ray and player labels",
   "三维地图来源与操作说明": "3D map source and controls",
+  "灰色烟区和橙色手雷范围按爆点与静态掩体估算。扣血、火点和受闪时长取自录像。浅黄色连线标出闪光命中的选手，圆环表示恢复进度。缺少火点时只标爆点。": "Gray smoke and orange HE areas are estimated from the detonation and static cover. Damage, fire cells and flash durations come from the demo. Pale yellow lines connect flashed players to the burst and rings show recovery. Without fire cells only the ignition point is shown.",
   "上一名选手": "Previous player",
   "下一名选手": "Next player",
   "向左移动": "Move left",

@@ -9,12 +9,66 @@
     const player = $('scene-pov'), name = $('scene-name'), health = $('scene-health');
     const weapon = $('scene-weapon'), ammo = $('scene-ammo');
     const hits = [];
+    const reduced=root.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const tau=Math.PI*2;
     const label = p => state.players.get(p.id)?.name || p.raw.name || p.id;
     function panel(x,y,w,h,r,fill) {
       ctx.fillStyle=fill;
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(x,y,w,h,r); else ctx.rect(x,y,w,h);
       ctx.fill();
+    }
+    function circle(x,y,r,color,fill=false,portion=1) {
+      ctx.beginPath();
+      ctx.arc(x,y,r,-Math.PI/2,tau*portion-Math.PI/2);
+      if (fill) {ctx.fillStyle=color;ctx.fill();}
+      else {ctx.strokeStyle=color;ctx.stroke();}
+    }
+    function coverage(sample,x,y,scale,otherFloor) {
+      ctx.save();
+      ctx.lineWidth=1;
+      for (const effect of sample.effects) {
+        const u=effect.origin;
+        if (effect.type==='fire') {
+          // Sampled inferno cells can sit at different heights on stairs.
+          for (const cell of effect.cells) if (!otherFloor(cell))
+            circle(x(cell.x),y(cell.y),Math.max(1.25,effect.radius*scale),'#ff873dc0',true);
+          if (!effect.cells.length && !otherFloor(u)) circle(x(u.x),y(u.y),1.5,'#ff873d',true);
+          continue;
+        }
+        if (otherFloor(u)) continue;
+        const a=x(u.x),b=y(u.y);
+        if (effect.type==='flash') {
+          circle(a,b,2.7,'#fff9b8',true);
+          circle(a,b,3.5+3*effect.age,'#fff9b8');
+          continue;
+        }
+        const smoke=effect.type==='smoke';
+        ctx.globalAlpha=smoke ? effect.opacity : Math.min(1,effect.left*3);
+        ctx.beginPath();
+        const n=effect.reach?.length || 32;
+        for (let i=0;i<n;i++) {
+          const r=scale*Math.min(effect.radius,effect.reach?.[i] ?? effect.radius);
+          ctx.lineTo(a+Math.cos(tau*i/n)*r,b-Math.sin(tau*i/n)*r);
+        }
+        ctx.closePath();
+        ctx.fillStyle=smoke?'#ced9e795':'#fc853548';
+        ctx.strokeStyle=smoke?'#e1efff':'#ffa03a';
+        ctx.fill();ctx.stroke();
+        ctx.globalAlpha=1;
+        for (const d of effect.hits || []) if (d.victimPos && !otherFloor(d.victimPos))
+          circle(x(d.victimPos.x),y(d.victimPos.y),4.8,'#ff654c');
+      }
+      // A flash reaches the players that were exposed, not a fixed circle.
+      for (const v of sample.blind.values()) {
+        if (!v.target || !v.origin || otherFloor(v.target)) continue;
+        ctx.strokeStyle='#fff4b8cc';
+        ctx.beginPath();
+        ctx.moveTo(x(v.origin.x),y(v.origin.y));
+        ctx.lineTo(x(v.target.x),y(v.target.y));
+        ctx.stroke();
+      }
+      ctx.restore();
     }
     function radar(width,height,sample,camera,mode) {
       const map=state.map, lower=map && camera.eye[2]-48 < map.lowerMaxZ;
@@ -29,6 +83,7 @@
       ctx.globalAlpha=.88;
       ctx.drawImage(image,pad+2,pad+2,size-4,size-4);
       ctx.globalAlpha=1;
+      coverage(sample,x,y,scale,p=>state.images.lower && (p.z<map.lowerMaxZ)!==lower);
       for (const p of sample.actors) {
         if (!p.alive) continue;
         const focus=mode!=='free' && p===sample.focus;
@@ -43,6 +98,13 @@
         ctx.lineWidth=focus?1.6:1;
         const radius=focus?3.85:size<90?1.95:2.85;
         ctx.beginPath(); ctx.arc(0,0,radius,0,2*Math.PI); ctx.fill(); ctx.stroke();
+        const flash=sample.blind.get(p.id);
+        if (flash) {
+          ctx.rotate(p.yaw*Math.PI/180);
+          ctx.lineWidth=1.75;
+          circle(0,0,radius+2,'#fff7b2',false,flash.remaining/flash.duration);
+          ctx.rotate(-p.yaw*Math.PI/180);
+        }
         if (focus) {
           ctx.beginPath(); ctx.moveTo(5,-3);ctx.lineTo(10,0);ctx.lineTo(5,3);ctx.fill();
         }
@@ -66,6 +128,46 @@
       ctx.fillText(content,x,y+.5,len-9);
       if (id) hits.push({x,y,id});
     }
+    function exposure(sample,camera,mode,xray,w,h) {
+      const project=root.ScenePose.project;
+      ctx.save();
+      const v=mode==='pov' && sample.focus?.alive && sample.blind.get(sample.focus.id);
+      if (v) {
+        const p=v.origin && project(camera,v.origin.x,v.origin.y,v.origin.z);
+        const x=w*Math.min(1,Math.max(0,p?.x??.5)), y=h*Math.min(1,Math.max(0,p?.y??.5));
+        const glow=ctx.createRadialGradient(x,y,0,x,y,Math.hypot(w,h)*.86);
+        glow.addColorStop(0,'#fffef2');glow.addColorStop(1,'#eceadfbd');
+        ctx.globalAlpha=(reduced?.matches ? .18 : .70)*Math.min(1,v.remaining/.95);
+        ctx.fillStyle=glow;ctx.fillRect(0,0,w,h);
+        ctx.globalAlpha=1;
+        // Keep a readable recovery arc even when reduced motion is enabled.
+        ctx.lineWidth=3;circle(w/2,h/2,17,'#37383490');
+        ctx.lineWidth=2;circle(w/2,h/2,17,'#fff6b2',false,v.remaining/v.duration);
+      }
+      if (xray) for (const actor of sample.actors) {
+        const flash=sample.blind.get(actor.id);
+        if (!flash || !actor.alive || (actor===sample.focus && mode==='pov')) continue;
+        const head=project(camera,actor.x,actor.y,actor.z+actor.height);
+        if (!head || head.depth<15) continue;
+        const x=head.x*w,y=head.y*h;
+        ctx.lineWidth=3;circle(x,y,7,'#343537a0');
+        ctx.lineWidth=2;circle(x,y,7,'#fff5b6',false,flash.remaining/flash.duration);
+        circle(x,y,3,'#fffde2',true);
+      }
+      for (const e of sample.effects) for (const d of e.hits || []) {
+        ctx.globalAlpha=Math.min(1,e.left*4);
+        if (mode==='pov' && String(d.victimId)===sample.focus?.id) {
+          ctx.lineWidth=4;
+          ctx.strokeStyle='#ff774d';
+          ctx.beginPath();ctx.arc(w/2,h/2,29,.17*Math.PI,.83*Math.PI);ctx.stroke();
+          pill({x:.5,y:.5},'−'+d.damage+' HP','#ffb693',-47,w,h);
+        } else if (xray && d.victimPos) {
+          const p=d.victimPos;
+          pill(project(camera,p.x,p.y,p.z+40),'−'+d.damage+' HP','#ffb693',0,w,h);
+        }
+      }
+      ctx.restore();
+    }
     function draw(sample,camera,mode,xray,width,height,scale) {
       const focus=sample.focus, project=root.ScenePose.project;
       ctx.setTransform(scale,0,0,scale,0,0);
@@ -73,6 +175,7 @@
       hits.length=0;
       ctx.textAlign='center';ctx.textBaseline='middle';
       ctx.font='600 '+(width>720?12:10)+'px system-ui, sans-serif';
+      exposure(sample,camera,mode,xray,width,height);
       if (xray) {
         for (const p of sample.actors) {
           if (!p.alive || (p===focus && mode!=='free')) continue;
@@ -80,7 +183,9 @@
           if (point && point.depth>18) pill(point,label(p),team(p),11,width,height,p.id);
         }
       }
-      for (const prop of sample.props) {
+      // Floating labels are for analysis only. With X-ray off the opaque
+      // geometry and the smoke volume determine which objects are visible.
+      if (xray) for (const prop of sample.props) {
         if (![prop.x,prop.y,prop.z].every(Number.isFinite)) continue;
         const point=project(camera,prop.x,prop.y,prop.z+3);
         if (point && point.depth>10) pill(point,utility[prop.type]||prop.type,
