@@ -1,3 +1,10 @@
+## v5.1.0 · 手机横屏回放
+
+- 手机横屏时，地图上方的导航和工具收进右下角菜单，底部保留一行播放控制。切换方向时保留选手、回合、倍速和播放进度。
+- 2D 地图两侧显示双方阵容和装备，3D 默认全宽观看。点比分可收放名单，点回合时钟可直接选回合。窄屏的前后 5 秒按钮在菜单里。
+- 横屏录像库左侧选文件夹，右侧直接搜比赛。搜索、绘图、显示设置、事件和语言切换都可以从菜单进入。
+- In phone landscape, the replay fills the screen above a single control bar. Tap the score for lineups, the clock to jump rounds or the menu for search, drawing, language and the two-column demo library. Turning your phone keeps the current player and playhead.
+
 ## v5.0.0 · 3D Demo Viewer
 
 - 在比赛回放中点「3D」，沿用当前选手、回合、进度和播放倍速。第一人称、跟随、自由三种视角共用 2D 时间轴，可以切换透视、点选队员或查看小地图。

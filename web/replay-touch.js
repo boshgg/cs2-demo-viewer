@@ -54,7 +54,7 @@
     if (!enabled && button !== toggle) return;
     const rounds = strip.contains(event.target);
     if (!rounds && (!button || button.disabled || !button.closest(
-      '.replay-toolbar, .playback-panel, .arena-side, .floating-panel, .map-stage, .replay-library, #tactic-tools, #board-header, #live-kill-feed, #match-search'))) return;
+      '.replay-toolbar, .playback-panel, .arena-side, .floating-panel, .map-stage, .replay-library, #tactic-tools, #board-header, #live-kill-feed, #match-search, #wide-tray'))) return;
     press = { button, rounds, id: event.pointerId, x: event.clientX, y: event.clientY,
       left: strip.scrollLeft, drag: false };
   }, true);

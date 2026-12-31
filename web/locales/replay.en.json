@@ -1,5 +1,9 @@
 {
   "回放视角": "Replay view",
+  "打开回放菜单": "Open replay menu",
+  "关闭回放菜单": "Close replay menu",
+  "回放菜单": "Replay menu",
+  "显示或收起双方名单": "Toggle team lineups",
   "三维回放画面": "3D replay canvas",
   "相机模式": "Camera mode",
   "第一人称": "POV",
