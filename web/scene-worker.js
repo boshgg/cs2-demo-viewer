@@ -1,7 +1,7 @@
 // One background job per map. Only compact, transferable draw buffers leave
 // the worker. User-selected VPKs are sliced locally, never uploaded.
 'use strict';
-importScripts('./scene-map.js', './scene-geometry.js', './vendor/fzstd.js');
+importScripts('./scene-map.js', './scene-geometry.js', './scene-pack.js', './vendor/fzstd.js');
 
 function cache(op, map, value) {
   return new Promise((resolve, reject) => {
@@ -31,24 +31,96 @@ async function desktopMap(map) {
   return new Uint8Array(await res.arrayBuffer());
 }
 
-async function prepare({ map, hosted, file, remove }) {
+// Another tab or a suspended WebKit storage process can hold an IndexedDB
+// request indefinitely. An optional cache must never block online playback.
+let slowStorage=false;
+async function optionalCache(...args) {
+  if (slowStorage || typeof indexedDB==='undefined') return;
+  let timer;
+  try {
+    return await Promise.race([cache(...args),new Promise(resolve=>{
+      timer=setTimeout(()=>{slowStorage=true;resolve();},650);
+    })]);
+  } catch { return; }
+  finally { clearTimeout(timer); }
+}
+
+async function verified(bytes,pack) {
+  if (!(bytes instanceof Uint8Array) || bytes.length!==pack.size) return false;
+  const digest=await crypto.subtle.digest('SHA-256',bytes);
+  return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')===pack.hash;
+}
+
+async function download(map,pack,base,retry) {
+  const root=new URL(base,self.location.href);
+  if (root.origin!==self.location.origin || !root.pathname.endsWith('/')) throw new Error('network');
+  const url=new URL('scene-maps/'+map+'/'+pack.hash,root);
+  const total=pack.size;
+  let received=0, next=0;
+  const progress=()=>postMessage({type:'download',source:'server',received,total});
+  progress();
+  const response=await fetch(url,{mode:'same-origin',credentials:'omit',referrerPolicy:'no-referrer',
+    redirect:'error',cache:retry?'reload':'default',priority:'high'});
+  if (!response.ok) throw new Error('network');
+  const reader=response.body?.getReader();
+  if (!reader) {
+    if (Number(response.headers.get('Content-Length'))!==total) throw new Error('network');
+    return new Uint8Array(await response.arrayBuffer());
+  }
+  const bytes=new Uint8Array(total);
+  for (;;) {
+    const {done,value}=await reader.read();
+    if (done) break;
+    if (value.length>total-received) { await reader.cancel(); throw new Error('network'); }
+    bytes.set(value,received);
+    received+=value.length;
+    if (received>=next || received===total) {progress();next=received+total/50;}
+  }
+  if (received!==total) throw new Error('network');
+  return bytes;
+}
+
+async function hostedWorld(map,pack,base,retry) {
+  if (!/^[a-f0-9]{64}$/.test(pack.hash) || !Number.isInteger(pack.size) ||
+      pack.size<77 || pack.size>ScenePack.maxFile) throw new Error('pack');
+  const key='hosted:'+map;
+  const saved=!retry && await optionalCache('get',key);
+  const cached=saved?.hash===pack.hash && await verified(saved.bytes,pack);
+  const bytes=cached?saved.bytes:await download(map,pack,base,retry);
+  if (!cached && !await verified(bytes,pack)) throw new Error('pack');
+  const source=cached?'server-cache':'server';
+  postMessage({type:'progress',source});
+  const world=ScenePack.decode(bytes,map,fzstd,SceneGeometry);
+  if (!cached) await optionalCache('put',key,{hash:pack.hash,bytes});
+  return {source,world};
+}
+
+async function prepare({ map, hosted, file, remove, pack, base, retry }) {
   if (!SceneMap.canonical(map)) throw new Error('mismatch');
   if (remove) await cache('delete', map);
-  let bytes, source;
+  let bytes, source, world;
   if (file) {
     bytes = await SceneMap.readMap(file, map);
     source = 'file';
   } else {
-    bytes = await cache('get', map).catch(() => null);
+    // Explicitly selected versions, e.g. an older map, take precedence.
+    bytes = hosted && pack ? await optionalCache('get',map) : await cache('get', map).catch(() => null);
     source = 'cached';
-    if (!bytes) {
-      if (hosted) throw new Error('missing');
+    if (!bytes && !hosted) {
       bytes = await desktopMap(map);
       source = 'steam';
     }
   }
-  postMessage({ type:'progress', source });
-  const world = SceneGeometry.prepare(SceneMap.decode(bytes, fzstd));
+  if (bytes) {
+    postMessage({ type:'progress', source });
+    try { world = SceneGeometry.prepare(SceneMap.decode(bytes, fzstd)); }
+    catch (err) { if (file || !hosted || !pack) throw err; }
+  }
+  if (!world) {
+    if (!hosted || !pack) throw new Error('missing');
+    try { ({source,world}=await hostedWorld(map,pack,base,retry)); }
+    catch { throw new Error('network'); }
+  }
   if (file) {
     // Store only the compressed section, and only after a successful decode.
     // Storage denial must not prevent use for the current session.

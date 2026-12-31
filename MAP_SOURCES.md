@@ -2,9 +2,24 @@
 
 本地查看器内置 10 张 CS2 地图的雷达图，Nuke、Train、Vertigo 含上下层。所有图片与标定来自同一份 [Awpy 官方地图数据 release 2000935](https://github.com/pnxenopoulos/awpy-data/releases/tag/2000935)。运行查看器不需要访问外网。
 
-## 3D 回放的本机地图
+## 3D 回放的地图来源
 
-Viewer 没有内置或分发游戏的 3D 模型。桌面版从本机 Steam 库查找地图，也可以将环境变量 `CS2_VIEWER_MAPS` 设为 maps 目录的绝对路径。网站端由用户在浏览器选择与录像版本匹配的单文件 VPK。手动选取时，浏览器只缓存经过解析验证的压缩物理数据，不上传地图。不同的浏览器或网站地址分别缓存。若游戏更新后地图结构改变，请手动选择录像对应版本，文件名相同不能证明版本相同。
+网页托管模式可提供按需加载的简化碰撞网格。点击 3D 后，浏览器仅为当前地图请求经过内容摘要标识的显示数据，并在本地校验 SHA-256。相同版本下次可从浏览器缓存读取，清理网站数据后需要重新获取。服务器未配置该地图时仍可选取本机版本。桌面版保持独立，使用本机 Steam 库或环境变量 `CS2_VIEWER_MAPS` 指定的绝对路径。
+
+手动选择与录像匹配的单文件 VPK 时，浏览器只缓存通过解析验证的压缩物理数据，优先于自动来源。手动选择的文件不会上传。不同浏览器和网站地址分别缓存。若游戏更新后地图结构改变，请选择录像对应版本，文件名相同不能证明版本相同。
+
+### 托管站点配置
+
+仅处理已获准用于托管的数据。构建工具使用 Node.js 24 和 meshoptimizer。以下示例只生成 Ancient 和 Mirage，省略地图名时处理 `web/maps/manifest.json` 中的所有地图。
+
+```sh
+npm ci --ignore-scripts --prefix tools/scene-packs
+node tools/scene-packs/build.mjs "/path/to/game/csgo/maps" ./tmp/scene-maps de_ancient de_mirage
+```
+
+将生成的 `.csm` 文件放入站点的 `<data-dir>/scene-maps/`，确认服务账户有读取权限，再重启 Viewer。无需上传游戏目录。服务只加载清单内名称与文件头相符的独立文件，每个最多 8 MiB，合计最多 32 MiB。网站的 `hosted-config.js` 提供名称、摘要和大小。浏览器仅按该摘要访问 `scene-maps/<map>/<hash>`，更新地图后自动切换缓存版本。地图包不进入应用安装包、离线预下载清单或 Git 仓库。
+
+### 几何数据与限制
 
 代码读取 VPK 中 `maps/<map>/world_physics.vmdl_c` 的 PHYS 数据，按原始世界坐标构建静态三角网格和凸包。解析实现参考 [ValveResourceFormat 的 BinaryKV3 格式处理](https://github.com/ValveResourceFormat/ValveResourceFormat/blob/master/ValveResourceFormat/Resource/ResourceTypes/BinaryKV3.cs) 和 [Awpy 的地图几何说明](https://github.com/pnxenopoulos/awpy-data#geometry)。Zstandard 解压使用 [fzstd](https://github.com/101arrowz/fzstd)，许可见 `web/vendor/fzstd.js`。
 

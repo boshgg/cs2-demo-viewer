@@ -89,16 +89,18 @@
       <h2 id="scene-map"></h2>
       <p id="scene-message" role="status" aria-live="polite"></p>
       <p id="scene-legacy" hidden></p>
+      <p id="scene-online" hidden>使用简化的地图碰撞面。若录像使用旧版地图，也可选择本机文件替换，仅在此设备生效。</p>
       <div id="scene-guide">
         <p>从 CS2 安装目录 <code>game/csgo/maps</code> 选择 <strong id="scene-filename"></strong>，可多选。只在此设备读取并缓存地图几何，不上传游戏文件。</p>
         <p>使用地图的实体碰撞面。请匹配录像的地图版本，门窗、装饰和烟雾可能与游戏画面不同。</p>
       </div>
       <div class="scene-actions">
+        <button type="button" id="scene-close" hidden>继续观看</button>
+        <button type="button" id="scene-retry" hidden>重新加载在线地图</button>
         <button type="button" id="scene-browse">选择地图文件</button>
         <input id="scene-files" type="file" accept=".vpk" multiple hidden>
         <button type="button" id="scene-forget" hidden>清除此地图缓存</button>
         <button type="button" id="scene-reparse" hidden>重新解析本场</button>
-        <button type="button" id="scene-close" hidden>继续观看</button>
         <button type="button" id="scene-back">返回 2D</button>
       </div>
       <p id="scene-usage" hidden>点击队员切换视角。跟随模式可拖动旋转、双指缩放。自由模式可拖动转向，用方向按钮或 WASD 移动，E 上升，Q 下降。</p>

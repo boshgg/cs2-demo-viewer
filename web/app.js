@@ -142,6 +142,7 @@
       signal, position, offline: window.ReplayOfflineStore,
       onHeader(data) {
         if (generation !== state.generation || !data.map) return;
+        scene?.prime?.(data.map,signal);
         preparedMap = {generation, name:data.map, task:readMap(data.map,signal).catch(() => null)};
       },
       onProgress: p => { if (generation === state.generation) setLoading(true,p.message,p.progress); },

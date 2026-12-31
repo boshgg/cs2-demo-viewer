@@ -102,8 +102,9 @@
 .scene-source code, .scene-source strong { color: #dfebf5; font-size: 13px; }
 .scene-source #scene-message { color: #f1f6fa; font-size: 15px; }
 .scene-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 5px; }
-#scene #scene-browse { color: #092f31; background: var(--mint); border-color: var(--mint); }
-#scene #scene-browse:hover { background: #aaeee6; }
+#scene .scene-actions button { min-height: 44px; }
+#scene :is(#scene-close,#scene-retry,.scene-primary) { color: #092f31; background: var(--mint); border-color: var(--mint); }
+#scene :is(#scene-close,#scene-retry,.scene-primary):hover { background: #aaeee6; }
 #scene #scene-forget { color: #f8cb96; }
 #scene-no-camera {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);

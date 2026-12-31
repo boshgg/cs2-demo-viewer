@@ -1,3 +1,10 @@
+## v5.3.0 · 网页版自动加载 3D 地图
+
+- 手机、平板和电脑浏览器点 **3D** 即可加载网站提供的当前地图，在线录像和浏览器离线录像都能使用。无需在手机上安装 CS2 或准备 VPK。
+- 仅在启用 3D 时读取简化的静态几何。打开 3D 分享链接时，地图与目标回合并行载入。校验成功后按地图版本缓存，切换回合不重复加载。
+- 保留手动指定旧版地图和桌面版的本机读取方式。本地 Demo 和手动选择的 VPK 不会上传。
+- On the web, open 3D to load the current map automatically, including for device-only replays. Verified maps are cached per browser. Desktop map lookup and optional local overrides still work.
+
 ## v5.2.0 · 按回合载入回放
 
 - 播放和打开分享链接时，先载入回合目录和目标回合，后续回合在后台分批准备。控制台和手机页面区分服务器录像与本机录像，载入画面时不再提前显示 100%。

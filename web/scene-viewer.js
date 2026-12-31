@@ -14,12 +14,13 @@
     const pointers=new Map(), keys=new Set();
     const camera={mode:'pov',yaw:0,pitch:14,distance:112,free:null};
     let enabled=visibility(), xray=true, managing=false, dirty=true, activeMap='', source='', status='idle', reparse;
-    let worker, background, timer, importTimer, notification, sampleAt, mesh, renderer;
+    let worker, background, timer, importTimer, notification, sampleAt, mesh, renderer, percent=0, automatic=false;
     let width=0,height=0,scale=1,lastTime=-1,lastSelection=null,previous=0;
     const ready=()=>status==='ready' && mesh && renderer;
     const selectedMap=()=>String(state.data?.map||'').toLowerCase();
     const desktop=()=>root.ReplayHosted !== true;
-    const busy=()=>status==='reading'||status==='decoding';
+    const packInfo=()=>desktop()?undefined:root.ReplayScenePacks?.[activeMap];
+    const busy=()=>status==='reading'||status==='downloading'||status==='decoding';
 
     function notify(value) {
       clearTimeout(notification);
@@ -30,15 +31,20 @@
     }
     function message() {
       switch (status) {
-        case 'reading':return '正在查找三维地图…';
+        case 'idle':case 'reading':return '正在查找三维地图…';
+        case 'downloading':return '正在加载在线地图 · '+percent+'%';
+        case 'network':return '在线地图加载失败，请重试或先用 2D 观看。';
         case 'decoding':return '正在准备地图，完成后可随时跳转回合。';
-        case 'missing':return desktop()?'未找到本机地图，请选择对应的 VPK 文件。':'首次观看这张地图，请选择本机的 VPK 文件。';
+        case 'missing':return desktop()?'未找到本机地图，请选择对应的 VPK 文件。':'暂无这张在线地图，可返回 2D 或选择本机的 VPK 文件。';
         case 'mismatch':return '所选文件与当前比赛地图不匹配。';
         case 'storage':return '无法操作浏览器缓存，请检查本机存储权限。';
         case 'webgl':case 'gpu':return '无法启用 WebGL 2，请开启硬件加速或使用 2D 回放。';
         case 'lost':return '图形设备暂时不可用，恢复后将自动重建画面。';
-        case 'timeout':return '读取超时，请重新选择地图或返回 2D。';
-        case 'ready':return source==='steam'?'地图来源 · 本机 Steam':source==='cached'?'地图来源 · 此浏览器的缓存':'本次可用，浏览器未保存地图缓存。';
+        case 'timeout':return packInfo()?'在线地图加载失败，请重试或先用 2D 观看。':'读取超时，请重新选择地图或返回 2D。';
+        case 'ready':
+          if (source==='server') return '地图来源 · 服务器';
+          if (source==='server-cache') return '地图来源 · 已缓存的在线地图';
+          return source==='steam'?'地图来源 · 本机 Steam':source==='cached'?'地图来源 · 此浏览器的缓存':'本次可用，浏览器未保存地图缓存。';
         default:return '无法解析地图。请使用匹配的原始 CS2 单文件 VPK。';
       }
     }
@@ -62,9 +68,15 @@
       $('scene-flight').hidden=!showing || camera.mode!=='free';
       canvas.tabIndex=showing?0:-1;
       $('scene-close').hidden=!ready();
+      const online=source==='server'||source==='server-cache';
+      $('scene-retry').hidden=!packInfo() || !['network','timeout','format'].includes(status);
       $('scene-browse').hidden=busy() || ['webgl','lost','gpu'].includes(status);
-      $('scene-guide').hidden=busy() || $('scene-browse').hidden;
+      $('scene-browse').textContent=online && ready()?'选用其他地图版本':'选择地图文件';
+      $('scene-browse').classList.toggle('scene-primary',!ready() && $('scene-retry').hidden);
+      $('scene-guide').hidden=$('scene-browse').hidden || online || !$('scene-retry').hidden;
+      $('scene-online').hidden=!(online && ready());
       $('scene-forget').hidden=source!=='cached' || busy();
+      $('scene-forget').textContent=packInfo()?'清除本机版本并使用在线地图':'清除此地图缓存';
       $('scene-usage').hidden=!ready();
       $('scene-map').textContent=state.map?.displayName || activeMap;
       $('scene-message').textContent=message();
@@ -160,9 +172,9 @@
     }
     function stopWorker() {
       clearTimeout(timer);
-      worker?.terminate();worker=null;
+      worker?.terminate();worker=null;automatic=false;
     }
-    function load(file,remove=false) {
+    function load(file,remove=false,retry=false) {
       stopWorker();
       if (!root.SceneMap.canonical(activeMap)) {status='mismatch';sync();return;}
       const oldSource=source;
@@ -177,11 +189,23 @@
       status='reading';managing=false;source='';sync();
       try {
         const task=worker=new Worker(workerURL);
-        timer=setTimeout(()=>failure('timeout'),60000);
+        automatic=!desktop() && !file && !remove;
+        function timeout() {
+          clearTimeout(timer);
+          timer=setTimeout(()=>failure('timeout'),60000);
+        }
+        timeout();
         task.onmessage=({data})=>{
           if (worker!==task) return;
           if (data.type==='error') {failure(data.code);return;}
           source=data.source;
+          timeout();
+          if (data.type==='download') {
+            percent=Math.min(99,Math.floor(100*data.received/data.total));
+            if (status!=='downloading') { status='downloading';sync(); }
+            else $('scene-message').textContent=message();
+            return;
+          }
           if (data.type==='progress') {status='decoding';sync();return;}
           if (data.type!=='ready') return;
           stopWorker();
@@ -189,8 +213,24 @@
           initialize();
         };
         task.onerror=()=>{if (worker===task) failure('format');};
-        task.postMessage({map:activeMap,hosted:!desktop(),file,remove});
+        task.postMessage({map:activeMap,hosted:!desktop(),file,remove,retry,
+          pack:packInfo(),base:root.ReplayServiceBase});
       } catch { failure('format'); }
+    }
+    // On a direct 3D link, fetch the first map alongside the first round.
+    // Keep an existing match intact until a replacement has actually loaded.
+    function prime(name,signal) {
+      const map=String(name).toLowerCase();
+      if (!enabled || state.data || desktop() || !root.ReplayScenePacks?.[map] ||
+          !root.SceneMap.canonical(map) || signal?.aborted) return;
+      if (map===activeMap && (ready() || busy())) return;
+      activeMap=map;
+      renderer?.clear();mesh=null;
+      load();
+      const task=worker;
+      signal?.addEventListener('abort',()=>{
+        if (!state.data && task && task===worker) {stopWorker();status='idle';source='';sync();}
+      },{once:true});
     }
     function prepare() {
       const map=selectedMap();
@@ -205,6 +245,8 @@
       stopWorker();
       activeMap=map;
       renderer?.clear();mesh=null;
+      // A 2D-only session must not download any 3D geometry.
+      if (!desktop() && !enabled) {status='idle';source='';sync();return;}
       load();
     }
     function preload(files) {
@@ -257,6 +299,8 @@
         $('settings-close')?.click();
       }
       enabled=on;managing=false;
+      if (on && state.data && activeMap && status==='idle') load();
+      if (!on && automatic) {stopWorker();status='idle';source='';}
       resetInput();sync();resize();
       const url=new URL(location.href);
       if (on) url.searchParams.set('view','3d'); else url.searchParams.delete('view');
@@ -311,6 +355,7 @@
     $('scene-prev').addEventListener('click',()=>cycle(-1));
     $('scene-next').addEventListener('click',()=>cycle(1));
     $('scene-browse').addEventListener('click',()=>$('scene-files').click());
+    $('scene-retry').addEventListener('click',()=>load(null,false,true));
     $('scene-files').addEventListener('change',e=>{importMaps(e.target.files);e.target.value='';});
     $('scene-forget').addEventListener('click',()=>{
       renderer?.clear();mesh=null;
@@ -455,7 +500,7 @@
     for (const sel of ['.app-topbar','.replay-toolbar','.playback-panel']) dimensions.observe(document.querySelector(sel));
     sync();
     return {get active(){return enabled;}, get blocked(){return enabled && (!ready() || managing);},
-      prepare,resize,draw,focusPlayer,importMaps};
+      prime,prepare,resize,draw,focusPlayer,importMaps};
   }
   root.ReplayScene={create};
 })(window);

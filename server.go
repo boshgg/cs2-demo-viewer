@@ -144,8 +144,10 @@ func (a *app) handler() http.Handler {
 	navigationVersion := fmt.Sprintf("%x", sha256.Sum256(navigation))[:16]
 	serviceBase := "/"
 	var parserDigest string
+	var sceneCatalog string
 	if a.hosted != nil {
 		serviceBase = a.hosted.base
+		sceneCatalog = a.registerScenePacks(mux)
 		// A UI-only release can reuse an installed offline parser. Stream the
 		// embedded file once at startup, never on a catalog or page request.
 		if f, err := a.assets.Open("offline-parser.wasm"); err == nil {
@@ -196,6 +198,7 @@ func (a *app) handler() http.Handler {
 		}
 		fmt.Fprintf(w, "window.ReplayHosted=%t;window.ReplayHostedBase=%q;window.ReplayServiceBase=%q;", a.hosted != nil, base, serviceBase)
 		if a.hosted != nil {
+			fmt.Fprintf(w, "window.ReplayScenePacks=%s;", sceneCatalog)
 			fmt.Fprintf(w, "if ('serviceWorker' in navigator) window.addEventListener('load',async()=>{await window.ReplaySources?.catalogReady?.();navigator.serviceWorker.register(%q,{updateViaCache:'none'}).catch(()=>{});});", serviceBase+"offline-shell.js")
 		}
 	})

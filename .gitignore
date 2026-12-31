@@ -16,6 +16,9 @@
 /dist/
 /tmp/
 /cache/
+/tools/scene-packs/node_modules/
+*.csm
+*.vpk
 .vscode/
 .idea/
 Thumbs.db

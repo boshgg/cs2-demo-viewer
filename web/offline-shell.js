@@ -45,6 +45,8 @@ self.addEventListener('activate', event => event.waitUntil((async () => {
 self.addEventListener('fetch', event => {
   if (event.request.method!=='GET' || !event.request.url.startsWith(scope)) return;
   const path = new URL(event.request.url).pathname.slice(new URL(scope).pathname.length);
+  // Versioned maps are verified and cached on demand in the 3D worker.
+  if (path.startsWith('scene-maps/')) return;
   if (path.startsWith('api/')) {
     // Map metadata can be reconstructed completely from the public, versioned map manifest.
     if (!/^api\/maps\/\w+$/.test(path)) return;
