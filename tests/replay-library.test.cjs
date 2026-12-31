@@ -51,6 +51,7 @@ function page(initial = [], options = {}) {
     const noop = () => {};
     const window = { location, history: { replaceState: (_, __, url) => { location.href = String(url); } }, addEventListener: noop,
       fetch, navigator: { platform: options.platform || 'Win32' }, ReplayHosted: !!options.hosted, ReplayServiceBase: options.hosted ? '/viewer/' : '/',
+      ReplayParts: options.streamed ? {open:(id,args)=>require('../web/playback.js').open(id,{...args,fetch})} : null,
       ReplayNative: { create: require('../web/native-replay.js') },
       ReplayRadar: { create: () => ({ resize: noop, draw: noop, reset: noop }) },
       ReplayLibrary: { ...library, loadReplay: (id, args) => library.loadReplay(id, { ...args, fetch }), create: args => { api = library.create({ ...args, ...injected }); return api; } } };
@@ -523,6 +524,37 @@ test('actual app selects the last library choice, starts playback and never dele
   assert.equal(new URL(p.location.href).searchParams.get('demo'), 'b');
   assert.ok(!p.requests.some(([, method]) => method === 'DELETE'));
   assert.ok(!p.requests.some(([url]) => url === '/api/demos/a'));
+});
+
+test('hosted round link loads the requested packet first and late seeks only change the active round when ready', async () => {
+  const id='1a'.repeat(12), base='/api/demos/'+id+'/playback', first=deferred(), other=deferred();
+  const parts=[0,30,60].map((start,i)=>({start,offset:i,count:1}));
+  const packet=i=>Response.json({frames:[{t:parts[i].start,round:i+1,poses:[]}],states:[]});
+  const p=page([],{application:true,hosted:true,streamed:true,href:'https://boshgg.com/viewer/?demo='+id+'&round=2',request:url=>{
+    if (url===base) return Response.json({revision:'v1',parts,demo:{id,name:'FURIA',duration:90,map:'de_ancient',
+      rounds:parts.map((r,i)=>({number:i+1,start:r.start,end:r.start+29}))}});
+    if (url===base+'?part=1&rev=v1') return first.promise;
+    if (url===base+'?part=2&rev=v1') return other.promise;
+    if (url===base+'?part=0&rev=v1') return packet(0);
+    if (url.startsWith('/api/maps/')) return response({},404);
+  }});
+  await settle();
+  assert.equal(p.get('loading-title').textContent,'正在载入在线回放');
+  assert.notEqual(p.get('loading-percent').textContent,'100%');
+  assert.equal(p.requests.filter(([url])=>url.includes('part=')).length,1);
+  first.resolve(packet(1)); await settle();
+  assert.equal(p.get('current-round').textContent,'第 2 回合');
+  assert.match(p.get('match-subtitle').textContent,/服务器 Demo/);
+  assert.equal(p.get('frame-label').textContent,'FRAME 00002 / 3');
+  p.get('next-round').click();
+  assert.equal(p.get('round-buffering').hidden,false);
+  assert.equal(p.get('current-round').textContent,'第 2 回合');
+  other.resolve(packet(2));await settle();
+  assert.equal(p.get('current-round').textContent,'第 3 回合');
+  assert.equal(p.get('round-buffering').hidden,true);
+  const slider=p.get('timeline');slider.value=15;slider.dispatch('input');await settle();
+  assert.equal(p.get('current-round').textContent,'第 1 回合');
+  assert.ok(!p.requests.some(([url])=>url==='/api/demos/'+id));
 });
 
 test('real replay entry binds native playback to restored rounds, timeline seeks and the selected match', async () => {

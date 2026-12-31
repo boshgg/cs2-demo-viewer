@@ -68,6 +68,14 @@ self.onmessage = async ({ data }) => {
       },
     });
     if (error) throw new Error(error);
+    if (jsonBytes && type === 'parse') {
+      // Keep index construction off the UI thread. Existing installations
+      // without this helper can also create offsets on their first replay.
+      try {
+        if (!self.ReplayParts) importScripts(new URL('playback.js',self.location.href).href);
+        metadata.playbackRanges = await self.ReplayParts.indexBlob(fields.replay);
+      } catch { /* The underlying replay remains complete. */ }
+    }
     if (type === 'list' || type === 'fingerprint') self.postMessage({ type, members: fields.members });
     else if (type === 'evidence' || type === 'tactics') self.postMessage({ type, id, ...fields });
     else self.postMessage({ type: type === 'derive' ? type : 'result', id, ...metadata, ...fields },

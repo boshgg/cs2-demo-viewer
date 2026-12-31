@@ -1,3 +1,10 @@
+## v5.2.0 · 按回合载入回放
+
+- 播放和打开分享链接时，先载入回合目录和目标回合，后续回合在后台分批准备。控制台和手机页面区分服务器录像与本机录像，载入画面时不再提前显示 100%。
+- 2D 和 3D 共用原始位置、瞄准、装备和道具轨迹。快进时优先处理最后选中的回合。搜索仍覆盖整场。
+- 浏览器离线录像在设备上按回合读取。旧缓存首次打开会在本机建立索引，保留原文件和分析结果。手机竖屏录像库分行显示比赛名和播放操作。
+- Replays open on the selected round while more rounds load in the background. Device-only recordings are indexed locally. Jumping rounds prioritizes your last selection, and search still covers the entire match.
+
 ## v5.1.1 · 录像库优先加载
 
 - 网页回放打开时提前读取服务器录像目录，仅获取列表。服务器和浏览器离线录像哪边先到就能先播放，加载中显示进度提示，刷新保留文件夹和搜索条件。

@@ -311,6 +311,7 @@ func (a *app) commitReparse(stage *job) error {
 	base.mu.Unlock()
 	base.cancel()
 	_ = os.Remove(base.result)
+	_ = os.Remove(playbackPathFor(base.result))
 	_ = os.Remove(base.analysisResult)
 	return nil
 }

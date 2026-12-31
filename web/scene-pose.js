@@ -73,8 +73,8 @@
   }
   function timeline(data) {
     const utilities = byRound(data.utilities);
-    const shots = data.shots || [];
     return function sample(i,t,selected) {
+      const shots = data.shots || [];
       const a = data.frames[i], next = data.frames[i+1], b = a.round === next?.round ? next : a;
       const actors = [], props = [];
       for (let j=0;j<a.players.length;j++) {

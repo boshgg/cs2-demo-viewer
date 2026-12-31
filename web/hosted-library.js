@@ -11,6 +11,8 @@
     'stats-refresh-library':'刷新列表', 'multi-refresh-library':'刷新列表'
   };
   for (const [id, label] of Object.entries(labels)) if (byId(id)) byId(id).textContent = label;
+  const libraryHint=byId('replay-library-title')?.nextElementSibling;
+  if (libraryHint) libraryHint.textContent='在线录像直接播放，离线 Demo 仅保存在本机。';
   const reparseAll = byId('stats-reparse-all')?.closest('.reparse-library-actions');
   if (reparseAll) reparseAll.hidden = true;
   const local = document.querySelector('.app-local');

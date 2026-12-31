@@ -98,7 +98,7 @@ func (s *hostedSite) serve(mux *http.ServeMux, w http.ResponseWriter, r *http.Re
 	case "GET /api/insights/config":
 		jsonResponse(w, 200, map[string]any{"configured": false})
 		return
-	case "GET /api/library", "GET /api/library/demos", "GET /api/analyses", "GET /api/demos/{id}", "GET /api/demos/{id}/analysis", "GET /api/demos/{id}/statistics", "GET /api/demos/{id}/search", "GET /api/demos/{id}/status", "POST /api/library/demos/{id}/parse", "POST /api/insights/evidence", "POST /api/demos/{id}/tactics":
+	case "GET /api/library", "GET /api/library/demos", "GET /api/analyses", "GET /api/demos/{id}", "GET /api/demos/{id}/analysis", "GET /api/demos/{id}/statistics", "GET /api/demos/{id}/search", "GET /api/demos/{id}/playback", "GET /api/demos/{id}/status", "POST /api/library/demos/{id}/parse", "POST /api/insights/evidence", "POST /api/demos/{id}/tactics":
 		r = r.WithContext(context.WithValue(r.Context(), hostedOwnerKey{}, s.isOwner(r)))
 	case "POST /api/library/reparse":
 		if !s.isOwner(r) {

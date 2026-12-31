@@ -57,6 +57,27 @@
   async function analyses() {
     return { demos: (await catalog()).demos.filter(row => row.analysis), maxDemos: 0 };
   }
+  // Read the blob and any byte offsets from the same IndexedDB snapshot.
+  // Saving offsets is optional. A later parse must never inherit old slices.
+  async function playback(id) {
+    if (!/^local-[a-f0-9]+$/.test(id)) throw new Error('本机没有此录像的回放缓存');
+    let meta;
+    const blob=await transaction(['catalog','replay'],'readonly',tx=>{
+      meta=tx.objectStore('catalog').get(id);
+      return tx.objectStore('replay').get(id);
+    });
+    const row=meta.result;
+    if (!row || !blob) return {};
+    const save = ranges => transaction(['catalog'],'readwrite',tx=>{
+      const store=tx.objectStore('catalog'), req=store.get(id);
+      req.onsuccess=()=>{
+        const current=req.result;
+        if (current && current.revision===row.revision && current.parsedAt===row.parsedAt)
+          store.put({...current,playbackRanges:ranges},id);
+      };
+    });
+    return {blob,ranges:row.playbackRanges,save};
+  }
   function callWorker(message, signal, progress) {
     return new Promise((resolve, reject) => {
       signal?.throwIfAborted();
@@ -127,6 +148,8 @@
         controller.signal.throwIfAborted();
         if (!(result.movementVersion >= requiredMovementVersion && result.viewVersion >= requiredViewVersion)) throw new Error('浏览器仍在使用旧解析器，请刷新页面后重新选择录像。');
         const ready = {...info,movementVersion:result.movementVersion,viewVersion:result.viewVersion,derivedVersions:{...derivedVersions},map:result.map || '',status:'ready',progress:1,message:'已保存在此浏览器'};
+        ready.playbackRanges=result.playbackRanges || null;
+        ready.parsedAt=Date.now();
         const blobs = parts.map(part => asBlob(result[part]));
         await transaction(['catalog',...parts],'readwrite',tx=>{
           const store = tx.objectStore('catalog'), previous = store.get(info.id);
@@ -248,7 +271,7 @@
     }
     return error('未提供这个离线操作',405);
   }
-  window.ReplayOfflineStore={catalog,analyses,evidence,fetch:async (path,opts)=>{
+  window.ReplayOfflineStore={catalog,analyses,evidence,playback,fetch:async (path,opts)=>{
     try {return await route(path,opts);} catch (e) {if(e.name==='AbortError') throw e; return error(e.message || '浏览器无法读取本地录像');}
   }};
 })();

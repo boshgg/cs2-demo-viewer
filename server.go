@@ -80,6 +80,7 @@ type app struct {
 	libraryLock             *os.File
 	closeOnce               sync.Once
 	statisticsGate          chan struct{}
+	playbackGate            chan struct{}
 	insightsGate            chan struct{}
 	statisticsKey           string
 	statisticsJSON          []byte
@@ -93,6 +94,7 @@ func newApp(root string, assets fs.FS) *app {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &app{root: root, assets: assets, jobs: map[string]*job{}, sources: map[string]librarySource{}, queue: make(chan struct{}, 1), slots: make(chan struct{}, 3), statisticsGate: make(chan struct{}, 1), analysisUpgradeGate: make(chan struct{}, 1), analysisUpgradeFailures: map[string]analysisUpgradeFailure{}, ctx: ctx, cancel: cancel}
 	a.insightsGate = make(chan struct{}, 2)
+	a.playbackGate = make(chan struct{}, 1)
 	a.wg.Add(1)
 	go a.worker()
 	return a
@@ -231,6 +233,7 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("GET /api/demos/{id}/analysis", a.analysisResult)
 	mux.HandleFunc("GET /api/demos/{id}/statistics", a.statisticsResult)
 	mux.HandleFunc("GET /api/demos/{id}/search", a.searchProjection)
+	mux.HandleFunc("GET /api/demos/{id}/playback", a.playback)
 	mux.HandleFunc("GET /api/sample/search", a.searchProjection)
 	mux.HandleFunc("POST /api/demos/{id}/tactics", a.tacticalSearch)
 	mux.HandleFunc("POST /api/sample/tactics", a.tacticalSearch)
@@ -748,6 +751,7 @@ func (a *app) removeJob(w http.ResponseWriter, r *http.Request, explicitLibraryR
 	a.mu.Unlock()
 	_ = os.Remove(j.result)
 	_ = os.Remove(j.analysisResult)
+	_ = os.Remove(playbackPathFor(j.result))
 	if ownedSource {
 		_ = os.Remove(sourcePath)
 	}
@@ -851,6 +855,14 @@ func (a *app) process(j *job) {
 		}
 		if err == nil && j.ctx.Err() == nil {
 			err = writeAnalysisCache(j.analysisResult, BuildAnalysis(d))
+		}
+		if err == nil && a.hosted != nil && j.ctx.Err() == nil {
+			j.mu.Lock()
+			j.Message = "正在准备分回合回放"
+			key := statisticsSnapshot{job: j, id: j.ID, revision: j.Revision, file: j.result, mapName: j.Map}
+			j.mu.Unlock()
+			// This cache is optional. Never fail the parse if storage is full.
+			_ = a.makePlaybackPack(j.ctx, key, d)
 		}
 	}
 	if j.ctx.Err() != nil {

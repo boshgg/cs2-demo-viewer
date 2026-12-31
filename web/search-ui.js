@@ -709,7 +709,9 @@
     }
     async function searchOne(demo, q, offset, signal) {
       const options = { limit: pageSize, offset };
-      if (replay) return window.MatchEngine.search(demo, q, options);
+      // A streamed replay only has the current round expanded. Search the
+      // full projection (or the original private Blob) like map analysis.
+      if (replay && !demo.stream) return window.MatchEngine.search(demo, q, options);
       const local = demo.id.startsWith('local-');
       const light = q.kind === 'utility' || q.utility || q.landing || q.afterKill;
       const suffix = new URLSearchParams();

@@ -14,6 +14,9 @@
     () => setPlaying(false));
   let dragDepth = 0;
   let lastTime = 0;
+  let seekSerial = 0, preparedMap;
+  const online = id => window.ReplayHosted && id && !String(id).startsWith('local-') && id !== 'sample';
+  const playbackTitle = id => online(id) ? '正在载入在线回放' : '正在载入本地回放';
   state.selectedId = null;
   state.utilityId = null;
   const drawing = window.TacticBoard?.create({
@@ -91,13 +94,15 @@
   function setLoading(loading, message = '', progress = 0) {
     state.loading = loading;
     if (loading) cancelScrubs();
+    else state.data?.stream?.start();
     search?.refresh();
     drawing?.updateAvailability();
     $('loading-state').hidden = !loading;
     $('empty-state').hidden = loading || !!state.data;
     $('loading-message').textContent = message;
-    $('loading-progress').style.width = `${clamp(progress, 0, 1) * 100}%`;
-    $('loading-percent').textContent = progress > 0 ? `${Math.round(clamp(progress, 0, 1) * 100)}%` : '请稍候';
+    const percent = Math.round(clamp(progress, 0, loading ? .99 : 1) * 100);
+    $('loading-progress').style.width = `${percent}%`;
+    $('loading-percent').textContent = progress > 0 ? `${percent}%` : '请稍候';
     $('cancel-import').hidden = !loading;
     controls.forEach((id) => { $(id).disabled = loading || !state.data; });
     nativePlayer?.update();
@@ -113,6 +118,11 @@
   }
   function beginRequest() {
     drawing?.close();
+    ++seekSerial;
+    state.buffering = false;
+    $('round-buffering').hidden = true;
+    preparedMap = null;
+    state.data?.stream?.pause();
     const generation = ++state.generation;
     state.controller?.abort();
     state.controller = new AbortController();
@@ -124,6 +134,18 @@
     setPlaying(false);
     clearError();
     return { generation, signal: state.controller.signal };
+  }
+  async function readPlayback(id, generation, signal, position) {
+    $('loading-title').textContent = playbackTitle(id);
+    if (!window.ReplayParts) return json(await fetch(`/api/demos/${encodeURIComponent(id)}`, { signal }));
+    return window.ReplayParts.open(id, {
+      signal, position, offline: window.ReplayOfflineStore,
+      onHeader(data) {
+        if (generation !== state.generation || !data.map) return;
+        preparedMap = {generation, name:data.map, task:readMap(data.map,signal).catch(() => null)};
+      },
+      onProgress: p => { if (generation === state.generation) setLoading(true,p.message,p.progress); },
+    });
   }
   function setDemoQuery(id) {
     const url = new URL(window.location.href);
@@ -165,8 +187,8 @@
         if (generation !== state.generation) return;
         if (status.status === 'error') throw new Error(serverText(status.error || status.message) || 'Demo 解析失败，请检查文件是否完整。');
         if (status.status === 'ready') {
-          setLoading(true, '解析完成，正在载入回放…', 1);
-          const data = await json(await fetch(`/api/demos/${encodeURIComponent(result.id)}`, { signal }));
+          setLoading(true, '解析完成，正在载入回放…');
+          const data = await readPlayback(result.id,generation,signal);
           if (generation !== state.generation) return;
           state.activeJob = null;
           await loadDemo(data, generation, signal);
@@ -205,15 +227,18 @@
   }
   async function openLibraryDemo(demo, requestedPosition = null) {
     const { generation, signal } = beginRequest();
-    $('loading-title').textContent = demo.status === 'ready' ? '正在载入本地回放' : '正在准备所选录像';
+    $('loading-title').textContent = demo.status === 'ready' ? playbackTitle(demo.id) : '正在准备所选录像';
     $('cancel-import').textContent = '停止等待';
     $('cancel-import').title = '停止等待后，本地录像库会继续在后台解析，可稍后再次打开。';
     setLoading(true, `${demo.name || '所选 Demo'} · 其他未选择的录像不会解析`);
     // Shared catalog jobs are never assigned to activeJob: switching or stopping
     // a wait must not DELETE a library record used by analysis or another page.
     try {
-      const result = await window.ReplayLibrary.loadReplay(demo.id, {
+      const result = demo.status === 'ready' && window.ReplayParts && !requestedPosition
+        ? { id:demo.id,data:await readPlayback(demo.id,generation,signal) }
+        : await window.ReplayLibrary.loadReplay(demo.id, {
         signal, isCurrent: () => generation === state.generation,
+        readPlayback: id => readPlayback(id,generation,signal,requestedPosition),
         onProgress: status => { if (generation === state.generation) setLoading(true, serverText(status.message) || (status.status === 'queued' ? '所选录像正在等待解析…' : '正在提取所选录像的玩家位置与回合…'), Number(status.progress) || 0); },
       });
       if (generation !== state.generation) return;
@@ -226,9 +251,11 @@
       }
     } catch (err) {
       if (generation !== state.generation) return;
+      if (err.status === 409 && demo.status === 'ready' && !requestedPosition)
+        return openLibraryDemo({ ...demo,status:'discovered' });
       state.controller = null;
       setLoading(false);
-      error(`本地录像载入失败：${err.message || '请刷新录像库后重试。'}`);
+      error(`录像载入失败：${err.message || '请刷新录像库后重试。'}`);
     }
   }
   function restoreReplayPosition(params) {
@@ -251,30 +278,34 @@
     const { generation, signal } = beginRequest();
     const params = new URL(window.location.href).searchParams;
     $('loading-title').textContent = '正在恢复比赛';
-    setLoading(true, '从本机缓存载入上次导入的 Demo…');
+    setLoading(true, online(id) ? '正在读取回合目录…' : '从本机缓存载入上次导入的 Demo…');
     try {
-      const response = await fetch(id === 'sample' ? '/api/sample' + (window.ReplayI18n?.sampleQuery || '') : `/api/demos/${encodeURIComponent(id)}`, { signal });
-      if (generation !== state.generation) return;
-      if (response.status === 409) {
-        await openLibraryDemo({ id }, params);
-        return;
+      let data;
+      if (id !== 'sample' && window.ReplayParts) {
+        data = await readPlayback(id,generation,signal,params);
+      } else {
+        const response = await fetch(id === 'sample' ? '/api/sample' + (window.ReplayI18n?.sampleQuery || '') : `/api/demos/${encodeURIComponent(id)}`, { signal });
+        if (generation !== state.generation) return;
+        if ([404,409,410].includes(response.status)) throw Object.assign(new Error(),{status:response.status});
+        data = await json(response);
       }
-      if (response.status === 404 || response.status === 410) throw new Error('本机比赛缓存不可用，请打开本地录像库刷新并重新选择。');
-      const data = await json(response);
       if (generation !== state.generation) return;
       await loadDemo(data, generation, signal);
       if (generation === state.generation) restoreReplayPosition(params);
     } catch (err) {
       if (generation !== state.generation) return;
+      if (err.status === 409 && id !== 'sample') return openLibraryDemo({ id }, params);
       state.controller = null;
       setLoading(false);
       setDemoQuery(null);
+      if ([404,410].includes(err.status)) return error('该录像暂时不可用，请刷新录像库后重新选择。');
       error(`无法恢复比赛：${err.message || '请确认本地服务正在运行，然后重新导入 .dem 文件。'}`);
     }
   }
   async function loadDemo(data, generation, signal) {
     if (!Array.isArray(data.frames) || !data.frames.length) throw new Error('Demo 中没有可回放的玩家帧。');
     if (!data.frames.every((frame, i) => finite(frame.t) && (!i || frame.t >= data.frames[i - 1].t))) throw new Error('Demo 的时间数据不完整，无法建立回放。');
+    state.data?.stream?.stop();
     state.data = data;
     const analysisLink = document.querySelector('.app-nav a[href$="/analysis.html"]');
     if (analysisLink) analysisLink.href = data.synthetic ? './analysis.html' : `./analysis.html?demo=${encodeURIComponent(data.id)}`;
@@ -282,8 +313,8 @@
     if (statisticsLink) statisticsLink.href = data.synthetic ? './statistics.html' : `./statistics.html?demo=${encodeURIComponent(data.id)}`;
     const insightsLink = $('insights-link');
     if (insightsLink) insightsLink.href = `./insights.html?demo=${data.synthetic ? 'sample' : encodeURIComponent(data.id)}`;
-    state.t = 0;
-    state.frameIndex = 0;
+    state.t = data.stream?.initialTime || 0;
+    state.frameIndex = frameAt(state.t);
     state.speed = 1;
     state.map = null;
     state.images = {};
@@ -317,13 +348,13 @@
     scene?.prepare();
     computeBounds();
     $('match-title').textContent = data.synthetic ? '交互示例 · Mirage' : (data.name || 'CS2 比赛回放');
-    $('match-subtitle').textContent = `${data.synthetic ? '合成数据示例' : '本地 Demo'} · ${data.map || '未知地图'} · ${fmt(data.duration)} · ${state.players.size} 名玩家`;
+    $('match-subtitle').textContent = `${data.synthetic ? '合成数据示例' : online(data.id) ? '服务器 Demo' : '本地 Demo'} · ${data.map || '未知地图'} · ${fmt(data.duration)} · ${state.players.size} 名玩家`;
     $('demo-label').hidden = !data.synthetic;
     $('map-name').textContent = data.map || '未知地图';
     $('map-mode').textContent = '2D 回放';
     $('time-duration').textContent = fmt(data.duration);
     $('tick-label').textContent = data.tickRate ? `${Math.round(data.tickRate)} TICK` : '';
-    $('sample-rate').textContent = `${data.frames.length.toLocaleString()} 帧`;
+    $('sample-rate').textContent = `${(data.stream?.total || data.frames.length).toLocaleString()} 帧`;
     $('round-count').textContent = `${data.rounds.filter((r) => r.number > 0 && !r.warmup).length} 回合`;
     $('timeline').max = String(data.duration);
     const select = $('round-select');
@@ -343,6 +374,7 @@
       mark.style.left = `${clamp(round.start / data.duration * 100, 0, 100)}%`;
       markers.append(mark);
     });
+    if (data.stream) setLoading(true,'正在加载雷达图…',.96);
     await loadMap(data.map, generation, signal);
     if (generation !== state.generation) return;
     radar.reset();
@@ -387,7 +419,11 @@
   async function loadMap(mapName, generation, signal) {
     const loadNumber = ++state.mapLoad;
     try {
-      const { map, images } = await readMap(mapName, signal);
+      const pending = preparedMap?.generation === generation && preparedMap.name === mapName ? preparedMap.task : null;
+      preparedMap = null;
+      const result = await (pending || readMap(mapName,signal));
+      if (!result) throw new Error('底图读取失败');
+      const { map, images } = result;
       if (generation !== state.generation || loadNumber !== state.mapLoad) return;
       state.map = map;
       state.images = images;
@@ -415,17 +451,45 @@
     for (let i = rounds.length - 1; i >= 0; i--) if (state.t >= rounds[i].start) return { ...rounds[i], index: i };
     return rounds.length ? { ...rounds[0], index: 0 } : null;
   }
-  function seek(t) {
-    if (!state.data || state.loading) return;
-    state.t = clamp(Number(t) || 0, 0, state.data.duration);
+  function applyTime(t) {
+    state.t = t;
     state.frameIndex = frameAt(state.t);
     if (state.utilityId && !state.data.utilities.some(u => u.id === state.utilityId && u.round === state.data.frames[state.frameIndex].round)) state.utilityId = null;
     if (state.t >= state.data.duration) setPlaying(false);
-    updateUI(true);
+  }
+  function moveTo(t) {
+    const pending = state.data.stream?.activate(t);
+    if (!pending && !state.buffering) { applyTime(t);return true; }
+    const serial=++seekSerial;
+    const finish=()=>{
+      if (serial !== seekSerial) return false;
+      state.buffering=false;
+      $('round-buffering').hidden=true;
+      return true;
+    };
+    if (!pending) { finish();applyTime(t);return true; }
+    state.buffering=true;
+    $('round-buffering').hidden=false;
+    pending.then(()=>{
+      if (!finish()) return;
+      applyTime(t);
+      lastTime=performance.now();
+      updateUI(true);
+    },err=>{
+      if (!finish()) return;
+      setPlaying(false);
+      error(err.status === 409 ? '录像已更新，请重新打开' : '回合载入失败，请重试。');
+      updateUI(true);
+    });
+    return false;
+  }
+  function seek(t) {
+    if (!state.data || state.loading) return;
+    if (moveTo(clamp(Number(t) || 0, 0, state.data.duration))) updateUI(true);
   }
   function setPlaying(playing) {
     state.playing = !!playing && !!state.data && !state.loading;
-    if (state.playing && state.t >= state.data.duration) { state.t = 0; state.frameIndex = 0; }
+    if (state.playing && state.t >= state.data.duration) moveTo(0);
     $('play-icon').innerHTML = state.playing ? '<path d="M6 5h4v14H6zm8 0h4v14h-4z" fill="currentColor"/>' : '<path d="m8 5 11 7-11 7z" fill="currentColor"/>';
     $('play-button').setAttribute('aria-label', state.playing ? '暂停' : '播放');
   }
@@ -451,7 +515,7 @@
     $('timeline').style.background = `linear-gradient(to right, var(--accent) ${state.t / state.data.duration * 100}%, #35412f ${state.t / state.data.duration * 100}%)`;
     $('timeline').setAttribute('aria-valuetext', `${fmt(state.t)} / ${fmt(state.data.duration)}`);
     $('timeline-status').textContent = `${state.playing ? '正在播放' : state.t >= state.data.duration ? '回放结束' : '已暂停'}${state.data.synthetic ? ' · 合成示例' : ''}`;
-    $('frame-label').textContent = `FRAME ${String(state.frameIndex + 1).padStart(5, '0')} / ${state.data.frames.length}`;
+    $('frame-label').textContent = `FRAME ${String((state.data.stream?.offset || 0) + state.frameIndex + 1).padStart(5, '0')} / ${state.data.stream?.total || state.data.frames.length}`;
     if (round) {
       $('current-round').textContent = round.warmup || round.number === 0 ? '热身阶段' : `第 ${round.number} 回合`;
       $('round-time').textContent = fmt(state.t - round.start);
@@ -570,15 +634,14 @@
   function loop(now) {
     const elapsed = lastTime ? Math.min((now - lastTime) / 1000, .25) : 0;
     lastTime = now;
-    if (state.playing && !state.loading && !scene?.blocked) {
+    if (state.playing && !state.loading && !state.buffering && !scene?.blocked) {
       const round = currentRound();
-      state.t = Math.min(state.t + elapsed * state.speed, state.data.duration);
-      if ($('loop-round')?.checked && round && state.t >= round.end) state.t = round.start + (state.t - round.end) % Math.max(.01, round.end - round.start);
-      state.frameIndex = frameAt(state.t);
-      if (state.utilityId && !state.data.utilities.some(u => u.id === state.utilityId && u.round === state.data.frames[state.frameIndex].round)) state.utilityId = null;
-      if (state.t >= state.data.duration) setPlaying(false);
-      clipPlayer?.tick(state.t, state.data.duration);
-      updateUI();
+      let t = Math.min(state.t + elapsed * state.speed, state.data.duration);
+      if ($('loop-round')?.checked && round && t >= round.end) t = round.start + (t - round.end) % Math.max(.01, round.end - round.start);
+      if (moveTo(t)) {
+        clipPlayer?.tick(state.t, state.data.duration);
+        updateUI();
+      }
     }
     draw();
     requestAnimationFrame(loop);

@@ -142,6 +142,10 @@ test('offline import survives refresh with all three reports, and combined catal
     assert.deepEqual(await res.json(),{id,kind:key,map:'de_ancient'});
   }
   assert.equal((await refresh.store.evidence(id,{team:'team-id'})).match.team,'team-id');
+  const cached=await refresh.store.playback(id);
+  assert.equal((await new Response(cached.blob).json()).id,id);
+  await cached.save({size:cached.blob.size,parts:[{count:5}]});
+  assert.equal((await refresh.store.playback(id)).ranges.parts[0].count,5);
   assert.equal((await upload(refresh,file)).shared,true);
   assert.ok(refresh.messages.every(m=>['evidence','fingerprint'].includes(m.type)));
   assert.equal(refresh.network.length,0);

@@ -40,8 +40,10 @@
       if (status.status !== 'ready' && status.status !== 'error') await sleep(650, options.signal);
       stopped(options);
     }
-    options.onProgress?.({ ...status, progress: 1, message: selected.cached ? '正在读取已解析的回放…' : '解析完成，正在载入回放…' });
-    const data = await json(await fetcher(`/api/demos/${encodeURIComponent(selected.id)}`, { signal: options.signal }));
+    const load = options.readPlayback;
+    if (!load) options.onProgress?.({ ...status, progress: .9, message: selected.cached ? '正在读取已解析的回放…' : '解析完成，正在载入回放…' });
+    const data = load ? await load(selected.id) :
+      await json(await fetcher(`/api/demos/${encodeURIComponent(selected.id)}`, { signal: options.signal }));
     stopped(options);
     return { id: selected.id, data };
   }
