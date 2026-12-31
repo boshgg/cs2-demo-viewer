@@ -1,3 +1,10 @@
+## v5.0.0 · 3D Demo Viewer
+
+- 在比赛回放中点「3D」，沿用当前选手、回合、进度和播放倍速。第一人称、跟随、自由三种视角共用 2D 时间轴，可以切换透视、点选队员或查看小地图。
+- Windows 版可从本机 Steam 读取地图。网页和其他设备可选择 CS2 安装目录 `game/csgo/maps` 中与比赛对应的单文件 VPK，可多选。地图仅在设备上读取，不会上传。需启用 WebGL 2。
+- 后台一次准备地图的静态碰撞几何，跳转时复用显存中的场景。人物和武器使用轻量模型，未包含游戏贴图、动态门和破坏效果。旧录像缓存以水平视角回放，需要俯仰角时可按「地图」内的提示重新解析。
+- Switch between 2D and 3D at the same time and player. Choose first-person, chase or free camera. Use a matching local CS2 map VPK and WebGL 2. Only the static collision geometry is drawn, with low-poly players and weapons. Files stay on your device. Reparse older demos for vertical aim.
+
 ## v4.22.0 · 2D 回放触控适配
 
 - Mac 和触屏设备默认启用「触控」。在回放工具栏可随时切换，当前浏览器会记住选择。触控模式放大了播放、回合、名单和面板中的操作区域。

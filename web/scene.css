@@ -1,0 +1,156 @@
+/* Lucian UX/UI Prompt #047 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#047 */
+.scene-heading { display: flex; min-width: 0; gap: 13px; align-items: center; }
+#view-switch {
+  --ux-ease: cubic-bezier(.2,.7,.2,1);
+  --ux-spring: cubic-bezier(.24,1.12,.32,1);
+  --ux-line: #3c4851;
+  --ux-surface: #29494b;
+  --ux-surface-2: #11171d;
+  --ux-ink-3: #a7b1bc;
+  flex: none;
+}
+.u047-seg {
+  position: relative; display: grid; grid-template-columns: repeat(2,1fr);
+  background: var(--ux-surface-2); border: 1px solid var(--ux-line); border-radius: 9px; padding: 3px;
+}
+.u047-knob {
+  position: absolute; top: 3px; bottom: 3px; left: 3px; right: 50%;
+  border-radius: 6px; background: var(--ux-surface); box-shadow: inset 0 0 0 1px #487472;
+}
+.u047-seg.go-r .u047-knob { left: 50%; right: 3px; transition: right .3s var(--ux-ease), left .5s var(--ux-spring) .07s; }
+.u047-seg.go-l .u047-knob { transition: left .3s var(--ux-ease), right .5s var(--ux-spring) .07s; }
+.u047-opt {
+  position: relative; width: 45px; min-height: 29px; border: 0; padding: 0; border-radius: 6px;
+  background: none; font-size: 13px; font-weight: 700; color: var(--ux-ink-3);
+  transition: color .3s,transform .3s var(--ux-spring); cursor: pointer; touch-action: manipulation;
+}
+.u047-opt[aria-checked="true"] { color: #9ff3e8; }
+.u047-opt:hover { color: white; }
+.u047-opt:active { transform: scale(.94); }
+.u047-opt:focus-visible, #scene button:focus-visible, #scene-world:focus-visible { outline: 2px solid #9cebe6; outline-offset: -2px; }
+#view-3d[data-ready="true"]::after {
+  content: ''; position: absolute; top: 5px; right: 4px; width: 4px; height: 4px;
+  border-radius: 50%; background: #71e5d3;
+}
+.scene-3d-title, .scene-mode .scene-2d-title { display: none; }
+.scene-mode .scene-3d-title { display: inline; }
+.scene-mode:not(.board-mode) :is(#radar,.map-identification,.map-corner) { visibility: hidden; }
+#scene, #scene-world, #scene-overlay, #scene-setup { position: absolute; inset: 0; width: 100%; height: 100%; }
+#scene {
+  container-type: inline-size; user-select: none; -webkit-user-select: none;
+  background: #141b23; overflow: hidden; color: #eaf2f8; isolation: isolate;
+  --pane: rgba(14,24,35,.91); --edge: rgba(211,229,243,.2); --mint: #80e4da;
+}
+#scene [hidden], #scene[hidden] { display: none !important; }
+#scene-world { touch-action: none; outline: 0; -webkit-touch-callout: none; }
+#scene:not([data-camera="pov"]) #scene-world { cursor: grab; }
+#scene:not([data-camera="pov"]) #scene-world:active { cursor: grabbing; }
+#scene-overlay { pointer-events: none; }
+#scene button {
+  font-family: inherit; font-weight: 600; font-size: 12px; line-height: 1.25;
+  cursor: pointer; min-height: 34px; min-width: 34px; padding: 6px 11px;
+  background: var(--pane); color: #e5eef6; border: 1px solid var(--edge); border-radius: 7px;
+  touch-action: manipulation;
+}
+#scene button:hover { background: #304150; color: white; }
+#scene button[aria-pressed="true"] { color: #a0f3ed; background: #234446; border-color: #467374; }
+#scene button:disabled { color: #89919b; cursor: default; }
+#scene-tools {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px;
+  position: absolute; top: 12px; right: 12px; max-width: calc(100% - 130px);
+}
+.scene-modes, #scene-flight, #scene-pov {
+  display: flex; align-items: center; background: var(--pane);
+  border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 3px 10px #0c131f22;
+}
+#scene .scene-modes button, #scene-flight button { border: 0; background: none; }
+#scene .scene-modes button[aria-pressed="true"] { background: #2f5357; }
+#scene-pov, #scene-flight {
+  position: absolute; bottom: 11px; left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 16px); padding: 3px 4px; gap: 4px; --team: #8bc8ff;
+}
+#scene-pov[data-team="2"] { --team: #ffc475; }
+#scene #scene-pov button, #scene #scene-flight button {
+  border: none; font: 500 22px/1 Arial,sans-serif; padding: 0; background: #ffffff0b;
+  color: #dce6f1; min-height: 40px; touch-action: none;
+}
+#scene #scene-pov button:hover, #scene #scene-flight button:hover { background: #ffffff22; }
+.scene-player {
+  display: flex; align-items: center; gap: 18px; min-width: 0;
+  padding: 2px 10px; border-left: 2px solid var(--team); font-size: 11px;
+}
+.scene-player > div { display: grid; min-width: 0; gap: 2px; }
+.scene-player > div:last-child { text-align: end; }
+.scene-player :is(span,strong) { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+#scene-name { font-size: 14px; color: var(--team); max-width: 150px; }
+#scene-weapon { color: #e0ecf5; max-width: 145px; }
+#scene-health { font-size: 11px; color: #bbcad6; }
+#scene-ammo { font: 700 13px/1.2 Consolas,monospace; color: white; }
+#scene-caveat {
+  position: absolute; left: 9px; bottom: 10px; padding: 4px 7px;
+  font-size: 10px; line-height: 1.45; color: #ffe1ae; border-radius: 4px;
+  background: var(--pane); pointer-events: none; max-width: calc(50% - 192px);
+}
+#scene-setup {
+  display: flex; flex-direction: column; overflow: auto;
+  padding: clamp(12px,3cqi,30px); background: #0e151eed;
+}
+.scene-source { width: min(460px,100%); margin: auto; }
+.scene-source .scene-kicker { color: var(--mint); letter-spacing: .2em; font: 700 11px/1.4 Consolas,monospace; }
+.scene-source h2 { font-size: clamp(21px,4.1cqi,32px); line-height: 1.2; margin: 6px 0 14px; overflow-wrap: anywhere; }
+.scene-source p { margin: 9px 0; font-size: 13px; line-height: 1.65; color: #a7b6c3; overflow-wrap: anywhere; }
+.scene-source code, .scene-source strong { color: #dfebf5; font-size: 13px; }
+.scene-source #scene-message { color: #f1f6fa; font-size: 15px; }
+.scene-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 5px; }
+#scene #scene-browse { color: #092f31; background: var(--mint); border-color: var(--mint); }
+#scene #scene-browse:hover { background: #aaeee6; }
+#scene #scene-forget { color: #f8cb96; }
+#scene-no-camera {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%);
+  max-width: 90%; text-align: center; font-size: 13px; color: #cddce4; pointer-events: none;
+}
+#scene-notice {
+  position: absolute; top: 66px; left: 50%; transform: translateX(-50%);
+  background: #182732f5; border-radius: 6px; border: 1px solid #416472;
+  font-size: 12px; padding: 8px 12px; width: max-content; max-width: 90%; pointer-events: none;
+}
+.scene-mode:has(#demo-label:not([hidden])) #warning-box { display: none; }
+.scene-mode .notice.warning { top: 66px; max-width: min(52vw,520px); pointer-events: none; }
+.scene-mode .live-kill-feed { pointer-events: none; }
+.scene-mode.focus-mode .live-kill-feed { top: 76px; }
+.touch-replay #scene button, .touch-replay #view-switch button { min-height: 44px; min-width: 44px; }
+.touch-replay #scene #scene-flight button, .touch-replay #scene #scene-pov button { min-height: 44px; min-width: 44px; }
+@container (max-width: 770px) {
+  #scene-caveat { bottom: 67px; left: 8px; max-width: calc(100% - 16px); font-size: 10px; padding: 3px 5px; }
+  #scene-tools { top: 7px; right: 7px; gap: 4px; max-width: calc(100% - 90px); }
+  #scene-tools button { padding-inline: 8px; }
+  .scene-player { gap: 10px; padding: 0 6px; }
+}
+@container (max-width: 520px) {
+  .scene-source p { font-size: 12px; line-height: 1.45; }
+  .scene-source h2 { font-size: 20px; margin-bottom: 8px; }
+  .scene-actions { margin-top: 12px; }
+  #scene-tools button { padding-inline: 6px; font-size: 11px; }
+  #scene-pov { bottom: 8px; }
+  .scene-player > div { flex-shrink: 1; }
+  #scene-name, #scene-weapon { max-width: 100px; }
+  #scene-name { font-size: 13px; }
+  #scene-health, #scene-weapon { font-size: 10px; }
+}
+@media (max-width: 1080px) {
+  .scene-heading { gap: 7px; }
+  .replay-toolbar .scene-heading { flex: 1 1 115px; }
+}
+@media (max-width: 700px) {
+  .scene-mode .notice.warning { top: 96px; max-width: 92vw; }
+  .replay-toolbar .scene-heading { flex: 1 1 160px; }
+  .replay-page.scene-mode:not(.focus-mode,.board-mode) .viewer-layout {
+    grid-template-rows: minmax(0,var(--scene-mobile-height,55dvh)) auto;
+  }
+  .replay-page.scene-mode.focus-mode .viewer-layout {
+    grid-template-rows: minmax(0,var(--scene-mobile-height,55dvh));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #view-switch .u047-seg * { transition: none; }
+}

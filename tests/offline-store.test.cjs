@@ -82,7 +82,7 @@ function load(indexedDB, options = {}) {
         assert.equal(req.file.type,'application/json');
         return send({type:'evidence',id:req.id,match:{team:req.team},spatial:{}});
       }
-      const result = {type:'result',id:req.id,map:'de_ancient',movementVersion:options.movementVersion ?? 1};
+      const result = {type:'result',id:req.id,map:'de_ancient',movementVersion:options.movementVersion ?? 1,viewVersion:options.viewVersion ?? 1};
       for (const key of ['replay','analysis','statistics']) {
         if (options.omit === key) continue;
         result[key] = new TextEncoder().encode(JSON.stringify({id:req.id,kind:key,map:result.map}));
@@ -210,6 +210,7 @@ test('reselecting an older offline demo upgrades movement in place and preserves
 
   assert.equal((await upload(page,file)).id,id);
   assert.equal((await waitReady(page,id)).movementVersion,1);
+  assert.equal((await waitReady(page,id)).viewVersion,1);
   const [row] = (await page.store.catalog()).demos;
   assert.equal(row.contentSHA256,digest(bytes));
   assert.equal(row.name,'old.dem');

@@ -1,10 +1,18 @@
-# CS2 Replay — 本地 2D Demo 查看器
+# CS2 Replay — 2D / 3D Demo 查看器
 
 顶部导航可切换简体中文和 English。语言偏好保存在当前浏览器。Choose **English** in the top bar for match replay, map analysis, statistics and AI review, or [open the English viewer](https://boshgg.com/viewer/en/).
 
 选择存放 CS2 `.dem` 录像或 `.zip` 压缩包的文件夹（默认使用安装目录下的 `demo`），从 **本地录像库** 选一场回放玩家站位、道具与交锋，或选多场加入 **多 Demo 分析工作台** 汇总热力图与道具投法。支持回合经济、跨 Demo 玩家击杀分析、递归扫描、内容去重和按需解析；v4.1.0 新增死亡扣分与综合影响分，逐次展示计算依据，并提供每回合比较基准。基于 [demoinfocs-golang v5.3.0](https://github.com/markus-wa/demoinfocs-golang/releases/tag/v5.3.0)，网页、地图和解析器均在本机运行，不需要账号、CS2 客户端、REA 或云端服务。
 
 ![密集站位与装备标签预览](docs/viewer-v3.1-preview.jpg)
+
+## 3D Demo Viewer
+
+打开一场录像，点回放工具栏的 **3D**。2D 与 3D 共用回合、播放进度、倍速和已选队员。点名单或画面下方的左右箭头切换队员。**跟随**可拖动旋转、双指或滚轮缩放。**自由**可拖动转向，使用 WASD 移动，Q / E 升降，也可使用屏幕方向键。**透视**可开关穿墙轮廓和姓名。
+
+Windows 版会查找 Steam 游戏目录。在网页、Mac 或未检测到 Steam 的设备上，点 **选择地图文件**，从自己的 `game/csgo/maps` 选取与录像匹配的 `de_*.vpk`，可多选。只在当前设备上处理，地图缓存可在 **地图** 内清除或替换。3D 需要 WebGL 2。没有地图文件时可直接使用 2D。
+
+首次加载在后台准备地图，之后切回合或拖时间条复用同一份场景。3D 显示真实地图的静态碰撞面和简化角色、枪械。旧缓存缺俯仰角时使用平视，可在有原片和权限时单场重解析。详见[地图来源和限制](MAP_SOURCES.md)。
 
 ## 个人网站网页版
 

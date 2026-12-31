@@ -461,7 +461,7 @@
     if (!context?.data || !context.frame) return;
     if (cache.data !== context.data) { reset(); cache.data = context.data; }
     cache.context = context;
-    if (context.selectedId && String(context.selectedId) !== String(cache.selectedId)) setPanel('review', true);
+    if (!context.threeD && context.selectedId && String(context.selectedId) !== String(cache.selectedId)) setPanel('review', true);
     cache.selectedId = context.selectedId || null;
     if (press?.panel !== 'roster') renderRoster(context);
     if (press?.panel !== 'detail') renderDetail(context);

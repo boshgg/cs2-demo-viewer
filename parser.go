@@ -26,6 +26,15 @@ const maxShots = 200000
 const maxDamageEvents = 200000
 const maxReplayEvents = 50000
 
+// Source angles may wrap below zero. Positive pitch looks down.
+func viewPitch(degrees float64) float64 {
+	p := math.Remainder(degrees, 360)
+	if math.Abs(p) <= 90 {
+		return rounded(p)
+	}
+	return 0
+}
+
 // CS2 demos expose the walk modifier separately from position. Compare adjacent
 // positions only to distinguish moving from standing, never to infer Shift.
 func playerMovement(pawn st.Entity, previous, position r3.Vector, dt float64) string {
@@ -142,6 +151,7 @@ func parseDemoReader(ctx context.Context, source io.Reader, size int64, id, name
 	p := demo.NewParserWithConfig(reader, cfg)
 	defer p.Close()
 	d := &DemoData{ID: id, Name: name, SampleRate: sampleRate, StatisticsVersion: 1, MovementVersion: currentMovementVersion, Players: []PlayerInfo{}, Rounds: []Round{}, Frames: []Frame{}, Events: []Event{}, Shots: []Shot{}, Damage: []DamageEvent{}, Utilities: []Utility{}, Warnings: []string{}}
+	d.ViewVersion = 1
 	players := map[string]PlayerInfo{}
 	seenWarnings := map[string]bool{}
 	warn := func(s string) {
@@ -371,7 +381,12 @@ func parseDemoReader(ctx context.Context, source io.Reader, size int64, id, name
 				movement = playerMovement(pawn, previousPositions[pawn], pos, t-lastSample)
 				currentPositions[pawn] = pos
 			}
-			frame.Players = append(frame.Players, PlayerFrame{ID: pid, X: rounded(pos.X), Y: rounded(pos.Y), Z: rounded(pos.Z), Yaw: rounded(float64(pl.ViewDirectionX())), HP: pl.Health(), Armor: pl.Armor(), Team: int(pl.Team), Alive: alive, Weapon: weapon, HasBomb: b != nil && b.Carrier == pl, Connected: pl.IsConnected, Movement: movement,
+			var eyeHeight float64
+			if eye, ok := pl.PositionEyes(); ok && eye.Z-pos.Z >= 24 && eye.Z-pos.Z <= 80 {
+				eyeHeight = rounded(eye.Z - pos.Z)
+			}
+			frame.Players = append(frame.Players, PlayerFrame{ID: pid, X: rounded(pos.X), Y: rounded(pos.Y), Z: rounded(pos.Z), Yaw: rounded(float64(pl.ViewDirectionX())), Pitch: viewPitch(float64(pl.ViewDirectionY())), EyeHeight: eyeHeight,
+				HP: pl.Health(), Armor: pl.Armor(), Team: int(pl.Team), Alive: alive, Weapon: weapon, HasBomb: b != nil && b.Carrier == pl, Connected: pl.IsConnected, Movement: movement,
 				Weapons: playerWeapons(pl), Inventory: playerGrenades(pl), Ammo: ammo, Reserve: reserve, Money: pl.Money(), Helmet: pl.HasHelmet(), DefuseKit: pl.HasDefuseKit(), Flash: rounded(pl.FlashDurationTimeRemaining().Seconds()), Scoped: pl.IsScoped(), Crouching: pl.IsDucking()})
 		}
 		if len(frame.Players) == 0 {

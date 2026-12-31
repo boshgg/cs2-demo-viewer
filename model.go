@@ -20,6 +20,7 @@ type DemoData struct {
 	Synthetic         bool          `json:"synthetic,omitempty"`
 	StatisticsVersion int           `json:"statisticsVersion,omitempty"`
 	MovementVersion   int           `json:"movementVersion,omitempty"`
+	ViewVersion       int           `json:"viewVersion,omitempty"`
 }
 
 type PlayerInfo struct {
@@ -34,6 +35,8 @@ type PlayerFrame struct {
 	Y         float64         `json:"y"`
 	Z         float64         `json:"z"`
 	Yaw       float64         `json:"yaw"`
+	Pitch     float64         `json:"pitch,omitempty"`
+	EyeHeight float64         `json:"eyeHeight,omitempty"`
 	HP        int             `json:"hp"`
 	Armor     int             `json:"armor"`
 	Team      int             `json:"team"`

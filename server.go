@@ -204,6 +204,9 @@ func (a *app) handler() http.Handler {
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, 200, map[string]any{"app": "cs2-local-viewer", "version": appVersion, "parser": parserVersion})
 	})
+	if a.hosted == nil {
+		mux.HandleFunc("GET /api/replay/geometry/{map}", localReplayGeometry)
+	}
 	if a.hosted == nil && a.updates != nil {
 		mux.HandleFunc("GET /api/update", a.handleUpdate)
 		mux.HandleFunc("POST /api/update/check", a.handleUpdate)

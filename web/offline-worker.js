@@ -58,7 +58,7 @@ self.onmessage = async ({ data }) => {
       team: data.team || '', playerId: data.playerId || '',
       size: file.size, read: chunkReader(file),
       send(key, bytes) { fields[key] = jsonBytes ? bytes : JSON.parse(decoder.decode(bytes)); },
-      metadata(name, map, movementVersion) { Object.assign(metadata, {name, map, movementVersion}); },
+      metadata(name, map, movementVersion, viewVersion) { Object.assign(metadata, {name, map, movementVersion, viewVersion}); },
       progress(value) {
         const percent = Math.min(100, Math.floor(value * 100));
         if (percent > lastProgress) {

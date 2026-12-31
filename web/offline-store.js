@@ -6,6 +6,7 @@
   const pending = new Map();
   // Earlier browser caches do not include sampled player movement modes.
   const requiredMovementVersion = 1;
+  const requiredViewVersion = 1;
   const derivedVersions = {statistics:2,analysis:1};
   const parts = ['replay', 'analysis', 'statistics'];
   let dbPromise, queue = Promise.resolve();
@@ -124,14 +125,14 @@
         const result = await callWorker({type:'parse',file,id:info.id,name:info.name,member,encoding:'json-bytes'}, controller.signal,
           value => { info.progress = value; });
         controller.signal.throwIfAborted();
-        if (!(result.movementVersion >= requiredMovementVersion)) throw new Error('浏览器仍在使用旧解析器，请刷新页面后重新选择录像。');
-        const ready = {...info,movementVersion:result.movementVersion,derivedVersions:{...derivedVersions},map:result.map || '',status:'ready',progress:1,message:'已保存在此浏览器'};
+        if (!(result.movementVersion >= requiredMovementVersion && result.viewVersion >= requiredViewVersion)) throw new Error('浏览器仍在使用旧解析器，请刷新页面后重新选择录像。');
+        const ready = {...info,movementVersion:result.movementVersion,viewVersion:result.viewVersion,derivedVersions:{...derivedVersions},map:result.map || '',status:'ready',progress:1,message:'已保存在此浏览器'};
         const blobs = parts.map(part => asBlob(result[part]));
         await transaction(['catalog',...parts],'readwrite',tx=>{
           const store = tx.objectStore('catalog'), previous = store.get(info.id);
           previous.onsuccess = () => {
             // Do not resurrect a removed cache or downgrade a newer tab's parse.
-            if ((upgrading && !previous.result) || previous.result?.movementVersion > ready.movementVersion) return;
+            if ((upgrading && !previous.result) || previous.result?.movementVersion > ready.movementVersion || previous.result?.viewVersion > ready.viewVersion) return;
             parts.forEach((part,i) => tx.objectStore(part).put(blobs[i],info.id));
             // Another tab can have completed an import of these same bytes.
             for (const origin of previous.result?.sources || []) addOrigin(ready,origin);
@@ -173,13 +174,13 @@
       const origin = {path:file.webkitRelativePath || file.name,member,kind:zipped?'zip':'dem',available:true};
       const saved = await read('catalog',id);
       const running = pending.get(id);
-      if ((running && running.info.status !== 'error') || saved?.movementVersion >= requiredMovementVersion) {
+      if ((running && running.info.status !== 'error') || (saved?.movementVersion >= requiredMovementVersion && saved?.viewVersion >= requiredViewVersion)) {
         await reuse(id,digest,origin,active);
         continue;
       }
       if (!saved) shared = false;
       const info = {...saved,id,name:saved?.name || member.split('/').pop() || file.name,map:saved?.map || '',
-        revision:id+'-m'+requiredMovementVersion,status:'queued',progress:0,analysis:active || !!saved?.analysis,
+        revision:id+'-m'+requiredMovementVersion+'-v'+requiredViewVersion,status:'queued',progress:0,analysis:active || !!saved?.analysis,
         contentSHA256:digest,message:'等待浏览器解析',available:true};
       addOrigin(info,origin);
       // Fingerprinting is asynchronous. Claim the ID before awaiting more I/O

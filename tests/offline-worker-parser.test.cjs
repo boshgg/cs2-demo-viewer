@@ -72,6 +72,9 @@ test('offline worker parses a local recording using only same-directory runtime 
     assert.equal(result.map, replay.map);
     assert.ok(result.movementVersion >= 1);
     assert.equal(result.movementVersion, replay.movementVersion);
+    assert.equal(result.viewVersion, 1);
+    assert.equal(replay.viewVersion, result.viewVersion);
+    assert.ok(replay.frames.some(frame => frame.players.some(p => p.pitch && Math.abs(p.pitch) <= 90)));
     // The same browser-only data must be searchable without another request.
     const engine = require('../web/search-engine.js');
     const searchQuery = require('../web/search-query.js');

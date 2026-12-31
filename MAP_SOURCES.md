@@ -2,7 +2,15 @@
 
 本地查看器内置 10 张 CS2 地图的雷达图，Nuke、Train、Vertigo 含上下层。所有图片与标定来自同一份 [Awpy 官方地图数据 release 2000935](https://github.com/pnxenopoulos/awpy-data/releases/tag/2000935)。运行查看器不需要访问外网。
 
-## 固定来源
+## 3D 回放的本机地图
+
+Viewer 没有内置或分发游戏的 3D 模型。桌面版从本机 Steam 库查找地图，也可以将环境变量 `CS2_VIEWER_MAPS` 设为 maps 目录的绝对路径。网站端由用户在浏览器选择与录像版本匹配的单文件 VPK。手动选取时，浏览器只缓存经过解析验证的压缩物理数据，不上传地图。不同的浏览器或网站地址分别缓存。若游戏更新后地图结构改变，请手动选择录像对应版本，文件名相同不能证明版本相同。
+
+代码读取 VPK 中 `maps/<map>/world_physics.vmdl_c` 的 PHYS 数据，按原始世界坐标构建静态三角网格和凸包。解析实现参考 [ValveResourceFormat 的 BinaryKV3 格式处理](https://github.com/ValveResourceFormat/ValveResourceFormat/blob/master/ValveResourceFormat/Resource/ResourceTypes/BinaryKV3.cs) 和 [Awpy 的地图几何说明](https://github.com/pnxenopoulos/awpy-data#geometry)。Zstandard 解压使用 [fzstd](https://github.com/101arrowz/fzstd)，许可见 `web/vendor/fzstd.js`。
+
+回放不启动游戏。地图采用分面色块，不含原版材质、灯光和特效。没有碰撞面的装饰物、动态门窗、破坏状态与烟雾遮挡可能与实战有差异。内置示例录像缺少真实高度，3D 示例只用于演示操作。
+
+## 2D 雷达图固定来源
 
 - 项目：[pnxenopoulos/awpy-data](https://github.com/pnxenopoulos/awpy-data)
 - Release：`2000935`，发布于 `2026-10-23T06:12:47Z`

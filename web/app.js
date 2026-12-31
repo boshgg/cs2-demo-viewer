@@ -22,6 +22,7 @@
   const radar = window.ReplayRadar.create({
     canvas, drawing, getState: () => drawing?.board || state, onSelect: selectPlayer, onUtilitySelect: selectUtility
   });
+  const scene = window.ReplayScene?.create({state, drawing, radar, selectPlayer, updateUI, reload:restoreDemo});
   const search = window.MatchSearch?.mount({
     scope: () => ({ map: state.data?.map, demos: !state.loading && state.data ? [state.data] : [] }),
     jump(hit) {
@@ -37,23 +38,28 @@
   function selectPlayer(id) {
     state.selectedId = id ? String(id) : null;
     state.utilityId = null;
-    if (id) radar.revealPlayer(String(id));
+    if (id && scene?.active) scene.focusPlayer();
+    else if (id) radar.revealPlayer(String(id));
     updateUI(true);
   }
   function selectUtility(id) {
     state.utilityId = id || null;
-    state.selectedId = null;
+    // Round buttons also clear the active utility. Keep the chosen 3D POV.
+    if (id || !scene?.active) state.selectedId = null;
     if (id && $('utility-filter')) $('utility-filter').value = 'all';
     if (id && (!drawing || drawing.tool === 'pan')) {
       const u = state.data.utilities.find(u => u.id === id);
       if (u && state.images.lower && Number.isFinite(state.map?.lowerMaxZ)) $('floor-select').value = u.z < state.map.lowerMaxZ ? 'lower' : 'upper';
-      radar.focusUtility(id);
+      if (scene?.active && u?.ownerId) {
+        state.selectedId = String(u.ownerId);
+        scene.focusPlayer();
+      } else radar.focusUtility(id);
     }
     updateUI(true);
   }
   function updateReview(frame, round) {
     window.ReplayReview?.render({ data: state.data, frame, round, time: state.t,
-      selectedId: state.selectedId, utilityId: state.utilityId, slots: state.slots, players: state.players,
+      selectedId: state.selectedId, utilityId: state.utilityId, slots: state.slots, players: state.players, threeD: scene?.active,
       onSeek: seek, onSelect: selectPlayer, onUtilitySelect: selectUtility });
     const slider = $('round-timeline');
     if (slider && round) {
@@ -308,6 +314,7 @@
     data.killEvents = data.events.filter((e) => /kill|death/i.test(e.type));
     data.utilities = Array.isArray(data.utilities) ? data.utilities : [];
     data.shots = Array.isArray(data.shots) ? data.shots.slice().sort((a, b) => a.t - b.t) : [];
+    scene?.prepare();
     computeBounds();
     $('match-title').textContent = data.synthetic ? '交互示例 · Mirage' : (data.name || 'CS2 比赛回放');
     $('match-subtitle').textContent = `${data.synthetic ? '合成数据示例' : '本地 Demo'} · ${data.map || '未知地图'} · ${fmt(data.duration)} · ${state.players.size} 名玩家`;
@@ -339,6 +346,7 @@
     await loadMap(data.map, generation, signal);
     if (generation !== state.generation) return;
     radar.reset();
+    scene?.resize();
     const warnings = (data.warnings || []).filter(Boolean).map(serverText);
     $('warning-box').textContent = warnings.join('；');
     $('warning-box').hidden = !warnings.length;
@@ -428,8 +436,8 @@
     const target = state.data.rounds[clamp(round.index + delta, 0, state.data.rounds.length - 1)];
     seek(target.start);
   }
-  function resize() { radar.resize(); }
-  function draw() { radar.draw(); }
+  function resize() { radar.resize(); scene?.resize(); }
+  function draw() { if (scene?.active && !drawing?.board) scene.draw(); else radar.draw(); }
   function updateUI(force = false) {
     if (!state.data) return;
     const now = performance.now();
@@ -546,7 +554,15 @@
   window.addEventListener('dragenter', (event) => {if (!event.dataTransfer.types.includes('Files')) return;event.preventDefault();dragDepth++;$('drop-overlay').hidden = false;});
   window.addEventListener('dragover', (event) => {if (event.dataTransfer.types.includes('Files')) {event.preventDefault();event.dataTransfer.dropEffect = 'copy';}});
   window.addEventListener('dragleave', (event) => {event.preventDefault();dragDepth = Math.max(0, dragDepth - 1);if (!dragDepth) $('drop-overlay').hidden = true;});
-  window.addEventListener('drop', (event) => {event.preventDefault();dragDepth = 0;$('drop-overlay').hidden = true;const files = event.dataTransfer.files;if (files.length > 1) error('一次请选择一个 .dem 文件。');else if (files.length) void importFile(files[0]);});
+  window.addEventListener('drop', (event) => {
+    event.preventDefault();dragDepth = 0;$('drop-overlay').hidden = true;
+    const files = event.dataTransfer.files;
+    if (scene && files.length && Array.from(files).every(file=>/\.vpk$/i.test(file.name))) {
+      if (!state.data || state.loading) error('请先打开一场比赛，再选择对应的三维地图。');
+      else scene.importMaps(files);
+    } else if (files.length > 1) error('一次请选择一个 .dem 文件。');
+    else if (files.length) void importFile(files[0]);
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) radar.cancelPointer();
     lastTime = performance.now();
@@ -554,7 +570,7 @@
   function loop(now) {
     const elapsed = lastTime ? Math.min((now - lastTime) / 1000, .25) : 0;
     lastTime = now;
-    if (state.playing && !state.loading) {
+    if (state.playing && !state.loading && !scene?.blocked) {
       const round = currentRound();
       state.t = Math.min(state.t + elapsed * state.speed, state.data.duration);
       if ($('loop-round')?.checked && round && state.t >= round.end) state.t = round.start + (state.t - round.end) % Math.max(.01, round.end - round.start);
@@ -573,6 +589,8 @@
     const params = event.detail.searchParams;
     params.set('demo', state.data.synthetic ? 'sample' : state.data.id);
     params.set('t', state.t.toFixed(3));
+    if (scene?.active) params.set('view','3d');
+    if (state.selectedId) params.set('focusPlayer',state.selectedId);
     const round = currentRound();
     if (round) params.set('round', round.number);
     params.delete('utility');
