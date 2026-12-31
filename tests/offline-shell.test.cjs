@@ -13,6 +13,14 @@ test('online pages and workers follow deployment, offline reload uses installed 
   assert.equal(worker(false)('api/demos/private'),undefined);
 });
 
+test('versioned 3D payloads bypass the shell while decoder scripts remain available offline',async()=>{
+  for(const folder of ['scene-maps','scene-detail','scene-actors']){
+    assert.equal(worker(true)(folder+'/id/hash'),undefined);
+    assert.equal(worker(false)(folder+'/id/hash'),undefined);
+  }
+  assert.equal(await (await worker(false)('scene-actors.js')).text(),'installed bundle');
+});
+
 const {webcrypto,createHash}=require('node:crypto');
 const source=fs.readFileSync(require.resolve('../web/offline-shell.js'),'utf8');
 const scope='https://example.test/viewer/', href=path=>new URL(path,scope).href;

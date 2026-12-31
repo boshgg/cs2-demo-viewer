@@ -23,6 +23,11 @@ de_*.full.csh
 de_*.csh.tmp
 /tools/scene-packs/detail/bin/
 /tools/scene-packs/detail/obj/
+/tools/scene-packs/actors/bin/
+/tools/scene-packs/actors/obj/
+*.csa
+*.csa.tmp
+*.display
 *.vpk
 .vscode/
 .idea/

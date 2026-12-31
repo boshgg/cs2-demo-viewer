@@ -44,7 +44,7 @@ func checkDetailHeader(h []byte, id string, size int64) bool {
 		grid*tile <= 4096 && surfaces > 0 && surfaces <= grid*grid
 }
 
-func openSceneDetail(root *os.Root, id, filename string, free int64) (sceneDetailFile, bool) {
+func openSceneDetail(root *os.Root, id, filename string, free int64, check func([]byte, string, int64) bool) (sceneDetailFile, bool) {
 	var result sceneDetailFile
 	info, err := root.Lstat(filename)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > free || info.Size() > maxSceneDetail {
@@ -58,7 +58,7 @@ func openSceneDetail(root *os.Root, id, filename string, free int64) (sceneDetai
 	hash := sha256.New()
 	stream := io.TeeReader(io.LimitReader(f, info.Size()+1), hash)
 	var h [128]byte
-	if _, err = io.ReadFull(stream, h[:]); err != nil || !checkDetailHeader(h[:], id, info.Size()) {
+	if _, err = io.ReadFull(stream, h[:]); err != nil || !check(h[:], id, info.Size()) {
 		return result, false
 	}
 	if n, err := io.Copy(io.Discard, stream); err != nil || n != info.Size()-128 {
@@ -95,7 +95,7 @@ func (a *app) registerSceneDetails(mux *http.ServeMux) string {
 			continue
 		}
 		for _, tier := range []string{"hd", "full"} {
-			file, ok := openSceneDetail(root, id, id+"."+tier+".csh", free)
+			file, ok := openSceneDetail(root, id, id+"."+tier+".csh", free, checkDetailHeader)
 			if !ok {
 				continue
 			}
@@ -107,8 +107,14 @@ func (a *app) registerSceneDetails(mux *http.ServeMux) string {
 			free -= int64(file.Size)
 		}
 	}
-	mux.HandleFunc("GET /scene-detail/{map}/{hash}", func(w http.ResponseWriter, r *http.Request) {
-		item, ok := files[r.PathValue("map")+"/"+r.PathValue("hash")]
+	registerDisplayFiles(mux, "scene-detail", dir, files)
+	raw, _ := json.Marshal(catalog)
+	return string(raw)
+}
+
+func registerDisplayFiles(mux *http.ServeMux, route, dir string, files map[string]sceneDetailFile) {
+	mux.HandleFunc("GET /"+route+"/{id}/{hash}", func(w http.ResponseWriter, r *http.Request) {
+		item, ok := files[r.PathValue("id")+"/"+r.PathValue("hash")]
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -138,6 +144,4 @@ func (a *app) registerSceneDetails(mux *http.ServeMux) string {
 		w.Header().Set("ETag", `"`+item.Hash+`"`)
 		http.ServeContent(w, r, "", time.Time{}, f)
 	})
-	raw, _ := json.Marshal(catalog)
-	return string(raw)
 }

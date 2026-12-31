@@ -33,6 +33,19 @@ node tools/scene-packs/detail/pack.mjs ./tmp/scene-scratch ./tmp/scene-detail de
 
 完整档按静态世界节点的可见绘制批次构建，重排索引并量化坐标，不做几何简化。高清档按世界坐标误差合并小面，保留贴图接缝和裁切边缘。两档都用预先合成的表面颜色与静态光照，省去动态阴影、粒子和高开销的实时材质计算。相机阻挡与道具范围计算仍使用独立的碰撞网格。手动选择旧版 VPK 时以该文件的碰撞网格为准，防止混合不同版本。
 
+### 人物与装备显示数据
+
+可选人物层和地图层可分别部署。在有权使用的本机游戏安装目录上运行以下两条命令。需要 .NET 11 SDK、Node.js 24 及上文所列的 ValveResourceFormat 版本。临时目录应位于网站之外。
+
+```sh
+dotnet run -c Release --project tools/scene-packs/actors -- "/path/to/game/csgo" ./tmp/actor-scratch
+node tools/scene-packs/actors/pack.mjs ./tmp/actor-scratch ./tmp/scene-actors
+```
+
+只把获准提供的 `.csa` 显示数据放入 `<data-dir>/scene-actors/` 并重启服务。保留源文件和中间文件在本机。Git、桌面安装包与离线预加载清单不包含这些二进制数据。程序启动时只检查固定的七个分组，单个文件上限为 8 MiB。`core` 包含两队默认外观、手臂、步态和常用开局装备。其余六组为 `main`、`gear`、`pistols`、`smg`、`rifles` 和 `heavy`。缺少有效的 `core` 时使用内置轻量外形。浏览器仅在 3D 中按需获取，先验证 SHA-256，再解码与缓存。移动设备不需要安装游戏。
+
+显示数据保留所选人物与装备最高细节层的几何形状，合并表面材质并预计算明暗。武器优先使用高清主体。固定的 64 个骨骼与挂点驱动握持、步态和视线方向。双枪、燃烧瓶及打火机使用独立挂点。回放直接按当前时间采样，不模拟动态阴影和粒子。持握、步态和开火回弹为复盘近似值，不含逐帧换弹及皮肤饰品。数据来源的权利归原权利人所有。
+
 ### 几何数据与限制
 
 代码读取 VPK 中 `maps/<map>/world_physics.vmdl_c` 的 PHYS 数据，按原始世界坐标构建静态三角网格和凸包。解析实现参考 [ValveResourceFormat 的 BinaryKV3 格式处理](https://github.com/ValveResourceFormat/ValveResourceFormat/blob/master/ValveResourceFormat/Resource/ResourceTypes/BinaryKV3.cs) 和 [Awpy 的地图几何说明](https://github.com/pnxenopoulos/awpy-data#geometry)。Zstandard 解压使用 [fzstd](https://github.com/101arrowz/fzstd)，许可见 `web/vendor/fzstd.js`。

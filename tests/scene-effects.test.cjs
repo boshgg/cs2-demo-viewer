@@ -87,6 +87,44 @@ test('HE coverage is separate from recorded damage and never attributes another 
   assert.equal(sample(2,1.8).effects.length,0);
 });
 
+test('damage on contact with a player is shown at the projectile rather than counted again at detonation',()=>{
+  const hit={attackerId:'2',victimId:'4',victimPos:point,t:.93,round:1,weapon:'HE Grenade',damage:2};
+  const blast={...hit,t:1,damage:43};
+  const path=[{...point,t:.86,x:155,z:87},{...point,t:.92,x:118,z:72},{...point,t:.98,x:118,z:81}];
+  const data={frames,utilities:[throwAt('he',{path})],damage:[hit,blast]};
+  const sample=pose.timeline(data);
+  assert.deepEqual(sample(0,.92).contacts,[]);
+  const early=sample(0,.93);
+  assert.deepEqual(early.contacts,[{hit,point:path[1],age:0}]);
+  assert.deepEqual(early.effects,[]);
+  const at=sample(1,1.08);
+  assert.equal(at.contacts.length,1);
+  assert.deepEqual(at.effects[0].hits,[blast]);
+  assert.equal(sample(1,1.42).contacts.length,0);
+  assert.deepEqual(sample(0,.93),early);
+  data.utilities[0].path=null;
+  assert.equal(sample(0,.93).contacts.length,0);
+  assert.deepEqual(sample(1,1.08).effects[0].hits,[blast]);
+});
+
+test('a nearby throw, wrong owner, type, floor, time or round cannot create a contact',()=>{
+  const d={attackerId:'2',victimId:'4',victimPos:point,t:.5,round:1,damage:1};
+  for (const [type,weapon] of [['smoke','Smoke Grenade'],['flash','Flashbang'],['decoy','Decoy Grenade'],
+      ['molotov','Molotov'],['incendiary','Incendiary Grenade']]) {
+    const path=[{...point,t:.51,z:53}];
+    const data={frames,utilities:[throwAt(type,{path})]};
+    const sample=pose.timeline(data);
+    assert.deepEqual(sample(0,.6).contacts,[]);
+    data.damage=[{...d,weapon}];
+    assert.equal(sample(0,.6).contacts.length,1);
+    for (const edit of [{round:2},{damage:0},{victimPos:null},{victimPos:{...point,x:200}},
+        {victimPos:{...point,z:180}},{attackerId:1},{weapon:'inferno'},{weapon:'AK-47'},{t:.2}]) {
+      data.damage=[{...d,weapon,...edit}];
+      assert.deepEqual(sample(0,.6).contacts,[]);
+    }
+  }
+});
+
 test('static walls shorten coverage only in blocked directions and camera bounds include the inside of a volume',()=>{
   const mesh=geo.partition(Float32Array.of(20,-30,-5,20,30,-5,20,30,80,20,-30,80),
     Uint32Array.of(0,1,2,2,3,0),new Uint8Array(4));
@@ -106,10 +144,10 @@ test('static walls shorten coverage only in blocked directions and camera bounds
 });
 
 test('the 3D overlay keeps recovery and the radar in POV, respects reduced motion and hides wall labels with X-ray off',()=>{
-  const labels=[],arcs=[],veils=[];
+  const labels=[],arcs=[],veils=[],marks=[];
   const reduced={matches:false};
   const ctx=new Proxy({globalAlpha:1,fillText:t=>labels.push(t),measureText:()=>({width:40}),
-    arc:(...a)=>arcs.push(a),createRadialGradient:()=>({addColorStop(){}}),
+    arc:(...a)=>arcs.push(a),strokeRect:(...a)=>marks.push(a),createRadialGradient:()=>({addColorStop(){}}),
     fillRect(){veils.push(this.globalAlpha);}
   },{get:(o,k)=>o[k]??(()=>{})});
   const element={dataset:{},getContext:()=>ctx};
@@ -134,4 +172,12 @@ test('the 3D overlay keeps recovery and the radar in POV, respects reduced motio
   assert.ok(veils[0]>veils[1] && veils[0]<1);
   hud.draw(sample,camera,'free',true,844,390,1);
   assert.equal(veils.length,2);
+  sample.contacts=[{point:{...point,x:190,z:62},hit:{victimId:'4',damage:2},age:.1}];
+  labels.length=0;
+  hud.draw(sample,camera,'free',false,844,390,1);
+  assert.deepEqual(labels,[]);
+  assert.equal(marks.length,2); // Only the radar diamond.
+  hud.draw(sample,camera,'pov',false,844,390,1);
+  assert.ok(labels.includes('−2 HP'));
+  assert.equal(marks.length,6);
 });

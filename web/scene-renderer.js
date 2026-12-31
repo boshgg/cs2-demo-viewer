@@ -146,7 +146,10 @@
     const map=program(mapVS,mapFS,['vp','eye','sky','palette[0]','fillGaps']);
     const rig=program(rigVS,rigFS,['vp','reveal']);
     const effects=root.SceneEffects.create(gl,program);
-    let surface;
+    let surface,players;
+    function articulated() {
+      return players??(players=root.SceneActors.create(gl,program));
+    }
     function detail() {
       if (!surface) surface=root.SceneSurface.create(gl,program,ranges,visible);
       return surface;
@@ -241,7 +244,7 @@
         gl.disable(gl.STENCIL_TEST);
         gl.clear(gl.STENCIL_BUFFER_BIT);
       }
-      const groups=actors.world(sample,cam,mode);
+      const groups=actors.world(sample,cam,mode,players?.prepare(sample,cam,mode));
       gl.useProgram(rig.prog);
       gl.uniformMatrix4fv(rig.vp,false,cam.matrix);
       if (xray) {
@@ -255,6 +258,8 @@
         gl.depthFunc(gl.GREATER);
         gl.uniform1i(rig.reveal,1);
         drawGroups(groups,true);
+        players?.world(cam,1);
+        gl.useProgram(rig.prog);
         gl.depthFunc(gl.LESS);
         gl.depthMask(true);
         gl.disable(gl.STENCIL_TEST);
@@ -262,26 +267,31 @@
       }
       gl.uniform1i(rig.reveal,0);
       drawGroups(groups,!xray);
+      players?.world(cam,xray?2:0);
       if (hasEffects) {
         effects.finish(sample,cam);
         gl.useProgram(rig.prog);
       }
       if (mode==='pov') {
         gl.clear(gl.DEPTH_BUFFER_BIT);
-        const hands = root.ScenePose.view([0,0,0],0,0,cam.aspect,1,.3,128);
-        gl.uniformMatrix4fv(rig.vp,false,hands.matrix);
-        drawGroups(actors.hands(sample),true);
+        if(!players?.hands(sample,cam)){
+          gl.useProgram(rig.prog);
+          const hands = root.ScenePose.view([0,0,0],0,0,cam.aspect,1,.3,128);
+          gl.uniformMatrix4fv(rig.vp,false,hands.matrix);
+          drawGroups(actors.hands(sample),true);
+        }
       }
       gl.bindVertexArray(null);
     }
     function dispose() {
       clear();
       surface?.dispose();
+      players?.dispose();
       effects.dispose();
       for (const d of dyn) release(d);
       for (const p of programs) gl.deleteProgram(p);
     }
-    return {upload,render,detail,clearDetail:()=>surface?.clear(),clear,dispose};
+    return {upload,render,detail,articulated,clearDetail:()=>surface?.clear(),clear,dispose};
   }
   const api = {create,frustum,visible,ranges};
   if (typeof module==='object' && module.exports) module.exports=api;

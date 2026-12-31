@@ -164,5 +164,5 @@
     retry.addEventListener('click',()=>{if (renderer) activate(true);});
     return {prepare,reset};
   }
-  root.SceneQuality={create,choose};
+  root.SceneQuality={create,choose,toImage};
 })(globalThis);

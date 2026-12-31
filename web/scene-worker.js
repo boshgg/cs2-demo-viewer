@@ -54,7 +54,8 @@ async function verified(bytes,pack) {
 async function download(map,pack,base,retry,detail=false) {
   const root=new URL(base,self.location.href);
   if (root.origin!==self.location.origin || !root.pathname.endsWith('/')) throw new Error('network');
-  const url=new URL((detail?'scene-detail/':'scene-maps/')+map+'/'+pack.hash,root);
+  const route=detail==='actors'?'scene-actors/':detail?'scene-detail/':'scene-maps/';
+  const url=new URL(route+map+'/'+pack.hash,root);
   const total=pack.size;
   let received=0, next=0;
   const progress=()=>postMessage({type:'download',source:'server',received,total});
@@ -188,9 +189,31 @@ function detailNext(){
   if (!remaining)detailStream=null;
 }
 
+async function actorBatch({id,pack,base,retry}) {
+  importScripts('./scene-actor-pack.js');
+  if(!SceneActorPack.families.includes(id) || !/^[a-f0-9]{64}$/.test(pack.hash) ||
+      !Number.isInteger(pack.size) || pack.size<256 || pack.size>SceneActorPack.maxFile) throw new Error('actors');
+  const key='actor:'+id;
+  const saved=!retry && await optionalCache('get',key);
+  const cached=saved?.hash===pack.hash && await verified(saved.bytes,pack);
+  const bytes=cached?saved.bytes:await download(id,pack,base,retry,'actors');
+  if(!cached && !await verified(bytes,pack))throw new Error('actors');
+  const {atlas,...layer}=SceneActorPack.decode(bytes,id,fzstd);
+  const blob=new Blob([atlas],{type:'image/webp'});
+  let bitmap;
+  try {
+    bitmap=await createImageBitmap(blob,{premultiplyAlpha:'none',colorSpaceConversion:'none'});
+  } catch { bitmap=blob; }
+  if(!cached)await optionalCache('put',key,{hash:pack.hash,bytes});
+  const transfer=[layer.frames,layer.vertex.buffer,layer.index.buffer];
+  if(!(bitmap instanceof Blob)) transfer.push(bitmap);
+  postMessage({type:'actors',layer,bitmap},transfer);
+}
+
 self.onmessage = async ({data}) => {
   try {
-    if (data.detail) await startDetail(data);
+    if (data.actors) await actorBatch(data);
+    else if (data.detail) await startDetail(data);
     else if(data.next) detailNext();
     else if (data.files) await preload(data.files);
     else await prepare(data);

@@ -24,6 +24,15 @@
       if (fill) {ctx.fillStyle=color;ctx.fill();}
       else {ctx.strokeStyle=color;ctx.stroke();}
     }
+    function contactMark(x,y,size) {
+      ctx.save();
+      ctx.translate(x,y);ctx.rotate(Math.PI/4);
+      ctx.lineWidth=3;ctx.strokeStyle='#15222ed9';
+      ctx.strokeRect(-size,-size,size*2,size*2);
+      ctx.lineWidth=1.5;ctx.strokeStyle='#81f8ef';
+      ctx.strokeRect(-size,-size,size*2,size*2);
+      ctx.restore();
+    }
     function coverage(sample,x,y,scale,otherFloor) {
       ctx.save();
       ctx.lineWidth=1;
@@ -59,6 +68,11 @@
         for (const d of effect.hits || []) if (d.victimPos && !otherFloor(d.victimPos))
           circle(x(d.victimPos.x),y(d.victimPos.y),4.8,'#ff654c');
       }
+      for (const {point,age} of sample.contacts) if (!otherFloor(point)) {
+        ctx.globalAlpha=Math.min(1,(.48-age)*6);
+        contactMark(x(point.x),y(point.y),5);
+      }
+      ctx.globalAlpha=1;
       // A flash reaches the players that were exposed, not a fixed circle.
       for (const v of sample.blind.values()) {
         if (!v.target || !v.origin || otherFloor(v.target)) continue;
@@ -153,6 +167,15 @@
         ctx.lineWidth=3;circle(x,y,7,'#343537a0');
         ctx.lineWidth=2;circle(x,y,7,'#fff5b6',false,flash.remaining/flash.duration);
         circle(x,y,3,'#fffde2',true);
+      }
+      for (const {point,hit,age} of sample.contacts) {
+        const own=mode==='pov' && String(hit.victimId)===sample.focus?.id;
+        if (!own && !xray) continue;
+        const p=own?{x:.5,y:.5}:project(camera,point.x,point.y,point.z);
+        if (!p) continue;
+        ctx.globalAlpha=Math.min(1,(.48-age)*6);
+        contactMark(p.x*w,p.y*h,own?12:7);
+        pill(p,'−'+hit.damage+' HP','#83f8e3',own?34:18,w,h);
       }
       for (const e of sample.effects) for (const d of e.hits || []) {
         ctx.globalAlpha=Math.min(1,e.left*4);

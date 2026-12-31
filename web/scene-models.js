@@ -179,17 +179,17 @@
       for (const s of [-1,1]) part(1,s*12.7,h-11,4.75,.77,3.1,detail);
     }
     function reset() { groups[0].count=groups[1].count=team=0; }
-    function world(sample, camera, mode) {
+    function world(sample, camera, mode, articulated) {
       reset();
       for (const p of sample.actors) {
-        if (!p.alive) continue;
+        if (!p.alive || articulated?.has(p)) continue;
         if (p===sample.focus && (mode==='pov' || (mode==='follow' &&
           Math.hypot(camera.eye[0]-p.x,camera.eye[1]-p.y,camera.eye[2]-p.z-p.height)<15))) continue;
         actor(p,sample.time);
       }
       team = 0;
       for (const p of sample.props) {
-        if (![p.x,p.y,p.z].every(Number.isFinite)) continue;
+        if (articulated?.has(p) || ![p.x,p.y,p.z].every(Number.isFinite)) continue;
         const at = [p.x,p.y,p.z];
         if (p.type==='c4') {
           shape(move(at,UP,2.5), FEET,13,9,5,0x7c7947,true);

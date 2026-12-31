@@ -146,6 +146,7 @@ func (a *app) handler() http.Handler {
 	var parserDigest string
 	var sceneCatalog string
 	detailCatalog := a.registerSceneDetails(mux)
+	actorCatalog := a.registerSceneActors(mux)
 	if a.hosted != nil {
 		serviceBase = a.hosted.base
 		sceneCatalog = a.registerScenePacks(mux)
@@ -200,6 +201,9 @@ func (a *app) handler() http.Handler {
 		fmt.Fprintf(w, "window.ReplayHosted=%t;window.ReplayHostedBase=%q;window.ReplayServiceBase=%q;", a.hosted != nil, base, serviceBase)
 		if detailCatalog != "{}" {
 			fmt.Fprintf(w, "window.ReplaySceneDetail=%s;", detailCatalog)
+		}
+		if actorCatalog != "{}" {
+			fmt.Fprintf(w, "window.ReplaySceneActors=%s;", actorCatalog)
 		}
 		if a.hosted != nil {
 			fmt.Fprintf(w, "window.ReplayScenePacks=%s;", sceneCatalog)

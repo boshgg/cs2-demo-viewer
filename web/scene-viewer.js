@@ -23,6 +23,7 @@
     const packInfo=()=>desktop()?undefined:root.ReplayScenePacks?.[activeMap];
     const busy=()=>status==='reading'||status==='downloading'||status==='decoding';
     const quality=root.SceneQuality?.create({workerURL,refresh(){dirty=true;draw();}});
+    const players=root.SceneActors?.stream(workerURL,()=>{dirty=true;draw();});
     function detail() {
       if (enabled && ready() && state.data && selectedMap()===activeMap)
         quality?.prepare(activeMap,source,renderer);
@@ -170,6 +171,7 @@
         return;
       }
       if (canvas.style.visibility==='hidden') canvas.style.visibility=overlay.style.visibility='';
+      if(enabled)players?.request(renderer,s);
       renderer.render(s,cam,camera.mode,xray);
       hud.draw(s,cam,camera.mode,xray,width,height,scale);
     }
@@ -185,6 +187,7 @@
         detail();
       } catch (e) {
         if (e.message?.startsWith('shader ')) console.warn(e.message);
+        players?.reset();
         renderer?.dispose();
         mesh=renderer=null;
         status=e.message==='webgl'?'webgl':'gpu';
@@ -323,6 +326,7 @@
         $('settings-close')?.click();
       }
       enabled=on;managing=false;
+      if (!on) players?.pause();
       if (on && state.data && activeMap && status==='idle') load();
       if (!on && automatic) {stopWorker();status='idle';source='';}
       resetInput();sync();resize();
@@ -427,7 +431,7 @@
       }
     });
     canvas.addEventListener('webglcontextlost',e=>{
-      e.preventDefault();resetInput();quality?.reset(true);renderer=null;status='lost';sync();
+      e.preventDefault();resetInput();quality?.reset(true);players?.reset();renderer=null;status='lost';sync();
     });
     canvas.addEventListener('webglcontextrestored',()=>{if (mesh) initialize();else if (state.data) load();});
     function resetInput() {

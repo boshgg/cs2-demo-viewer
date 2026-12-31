@@ -1,3 +1,12 @@
+## v5.6.0 · 3D 人物、武器与持握动作
+
+- 第一人称显示手臂、手套与当前装备。跟随和自由视角显示两队人物的护具、背心和持枪姿态。共支持 44 种装备外形，包括双枪、双方匕首、投掷物与 C4。
+- 按录像中的移动、朝向、俯仰角、视点高度和开火时刻重建姿势。步态直接按时间采样，暂停、跳转或切回合无需从头模拟。
+- 道具飞行中砸到选手并实际扣血时，在命中位置和小地图用青色菱形标记。单独显示碰撞与爆炸造成的扣血，避免把飞行中命中算入爆炸伤害。
+- 人物与装备分组加载，优先载入当前队员。切回 2D 停止未完成的装备下载。加载中或本站未提供相应数据时仍可继续回放。
+- 采用两种阵营默认外观，持握和脚步为重建动作，不含玩家个性化皮肤及逐帧换弹。安装包不附带游戏文件，显示数据构建方式见 MAP_SOURCES.md。
+- Detailed first-person hands and equipment, team models and time-sampled movement in 3D. Up to 44 loadout models are loaded on demand. Direct projectile hits are shown separately from HE blast damage. Optional display data is supplied separately by the installation operator.
+
 ## v5.5.0 · 3D 地图模型与静态材质
 
 - 3D 回放先显示轻量场景，后台准备当前地图的静态可见模型、材质和明暗，播放、拖动、切回合共用场景。

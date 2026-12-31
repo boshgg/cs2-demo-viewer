@@ -73,6 +73,43 @@
   }
   const position = p=>Number.isFinite(p?.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
   const fireType = type=>type==='molotov' || type==='incendiary' || type==='fire';
+  // These are player_hurt weapon names. Keep fire damage ("inferno")
+  // distinct from a bottle or canister striking someone in flight.
+  function projectile(weapon) {
+    switch (String(weapon).toLowerCase().replace(/^weapon_|[ _-]/g,'')) {
+      case 'he': case 'hegrenade': case 'highexplosivegrenade': return 'he';
+      case 'smoke': case 'smokegrenade': return 'smoke';
+      case 'flash': case 'flashbang': return 'flash';
+      case 'incgrenade': case 'incendiarygrenade': return 'incendiary';
+      case 'molotov': return 'molotov';
+      case 'decoy': case 'decoygrenade': return 'decoy';
+    }
+  }
+  function contactsAt(damage,utilities,round,t) {
+    const contacts=[];
+    for (let i=before(damage,t);i>=0 && t-damage[i].t<.48;i--) {
+      const d=damage[i],v=d.victimPos;
+      if (d.round!==round || !d.attackerId || !d.victimId || !(d.damage>0) || !position(v)) continue;
+      const type=projectile(d.weapon);
+      if (!type) continue;
+      // Confirm a recorded trajectory near the victim at the hurt tick.
+      // A passing grenade on its own never implies contact or HP loss.
+      let point,delta=Infinity;
+      for (const u of utilities) {
+        if (u.type!==type || String(u.ownerId)!==String(d.attackerId) || !u.path?.length ||
+            !u.detonated || !(u.start<=d.t && d.t<u.detonate)) continue;
+        const k=before(u.path,d.t);
+        for (let j=Math.max(0,k);j<=k+1 && j<u.path.length;j++) {
+          const p=u.path[j],dt=Math.abs(p.t-d.t);
+          if (dt>=delta || dt>.1 || !position(p) || Math.abs(p.z-v.z-36)>54 ||
+              Math.hypot(p.x-v.x,p.y-v.y)>38) continue;
+          point=p;delta=dt;
+        }
+      }
+      if (point) contacts.push({point,hit:d,age:t-d.t});
+    }
+    return contacts;
+  }
   function sampleEffects(u,t,data,effects,blind) {
     if (!u.detonated || !Number.isFinite(u.detonate) || t<u.detonate || !position(u)) return;
     const age=t-u.detonate, left=u.end-t;
@@ -108,8 +145,8 @@
     } else if (u.type==='he') {
       effect.radius=350;
       effect.hits=(data.damage || []).filter(d=>d.round===u.round && d.attackerId && u.ownerId &&
-        String(d.attackerId)===String(u.ownerId) && d.damage>0 && Math.abs(d.t-u.detonate)<.12 &&
-        d.t<=t && /^(?:he[ -]?(?:grenade)?|high explosive grenade)$/i.test(d.weapon));
+        String(d.attackerId)===String(u.ownerId) && d.damage>0 && d.t>=u.detonate && d.t-u.detonate<.12 &&
+        d.t<=t && projectile(d.weapon)==='he');
     } else if (u.type!=='flash') return;
     effects.push(effect);
   }
@@ -133,7 +170,8 @@
         if (actor && !actor.recoil) actor.recoil = (1-(t-shot.t)/.14)**2;
       }
       const seen = new Set();
-      for (const u of utilities.get(a.round) || []) {
+      const current=utilities.get(a.round) || [];
+      for (const u of current) {
         if (u.detonated && t>=u.detonate && u.type!=='decoy') {
           seen.add(u.id);
           if (t<u.end || u.type==='flash') sampleEffects(u,t,data,effects,blind);
@@ -155,7 +193,8 @@
         const remaining=p.raw.flash-Math.max(0,t-a.t);
         if (remaining>0) blind.set(p.id,{id:p.id,remaining,duration:p.raw.flash});
       }
-      return {time:t, frame:a, focus, actors, props, effects, blind};
+      const contacts=contactsAt(data.damage || [],current,a.round,t);
+      return {time:t, frame:a, focus, actors, props, effects, blind, contacts};
     };
   }
 
