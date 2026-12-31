@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
-function worker(online) {
-  const scope='https://example.test/viewer/', handlers={}, cached=new Response('installed bundle');
+function worker(online,installed=true) {
+  const scope='https://example.test/viewer/', handlers={}, cached=installed?new Response('installed bundle'):undefined;
   const sandbox={viewerRelease:'next', URL, Request, Response, self:{registration:{scope},addEventListener:(type,fn)=>handlers[type]=fn},
     caches:{match:async()=>cached}, fetch:async()=>{if(!online)throw Error('offline');return new Response('deployed version');}};
   vm.runInNewContext(fs.readFileSync(require.resolve('../web/offline-shell.js'),'utf8'),sandbox);
@@ -11,6 +11,15 @@ test('online pages and workers follow deployment, offline reload uses installed 
   assert.equal(await (await worker(true)('statistics.html?demo=one')).text(),'deployed version');
   assert.equal(await (await worker(false)('hosted-config.js')).text(),'installed bundle');
   assert.equal(worker(false)('api/demos/private'),undefined);
+});
+
+test('only the exact versioned 3D worker is cache-first, with a network fallback during updates',async()=>{
+  const script='scene-runtime.'+'a'.repeat(64)+'.js';
+  for (const online of [true,false]) assert.equal(await (await worker(online)(script)).text(),'installed bundle');
+  assert.equal(await (await worker(true,false)(script)).text(),'deployed version');
+  for(const other of ['scene-runtime.js',script.slice(1),'en/'+script,'scene-worker.js',script.replace('a.','X.')]){
+    assert.equal(await (await worker(true)(other)).text(),'deployed version');
+  }
 });
 
 test('versioned 3D payloads bypass the shell while decoder scripts remain available offline',async()=>{

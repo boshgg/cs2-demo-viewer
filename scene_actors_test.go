@@ -120,7 +120,7 @@ func TestActorCatalogueNeedsCoreAndExposesHashedEntriesOnly(t *testing.T) {
 		}
 		if hosted {
 			shell := request("GET", "/offline-assets.json", "", "").Body.String()
-			if !strings.Contains(shell, "scene-actors.js") || !strings.Contains(shell, "scene-actor-pack.js") || strings.Contains(shell, "scene-actors/") {
+			if !strings.Contains(shell, "scene-actors.js") || !strings.Contains(shell, "scene-runtime.") || strings.Contains(shell, "scene-actors/") {
 				t.Fatal("offline shell must not preload 3D assets")
 			}
 		}

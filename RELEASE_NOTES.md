@@ -1,3 +1,9 @@
+## v5.6.1 · 加快再次打开 3D 回放
+
+- 地图、人物和装备共用一份解码脚本，中英文页面共用缓存。脚本内容更新后自动获取新版，减少在弱网下重复确认文件的等待时间。
+- 优先加载可播放的基础地图和人物装备，高清场景在后台补齐。离线准备不再重复下载各个解码脚本，仍按需加载 3D 数据。
+- Cache the 3D worker and its decoders under one content-based URL for both languages. Prioritize the playable scene and equipment over the HD background.
+
 ## v5.6.0 · 3D 人物、武器与持握动作
 
 - 第一人称显示手臂、手套与当前装备。跟随和自由视角显示两队人物的护具、背心和持枪姿态。共支持 44 种装备外形，包括双枪、双方匕首、投掷物与 C4。

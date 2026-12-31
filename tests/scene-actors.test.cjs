@@ -87,6 +87,7 @@ test('actor worker verifies bytes and reuses valid offline data without cookies 
   assert.equal(requests[0][0],'https://site.test/viewer/scene-actors/main/'+pack.hash);
   assert.equal(requests[0][1].credentials,'omit');
   assert.equal(requests[0][1].mode,'same-origin');
+  assert.equal(requests[0][1].priority,'auto');
   assert.equal((await call()).type,'actors');
   assert.equal(requests.length,1);
   memory.get('actor:main').bytes[0]=2;

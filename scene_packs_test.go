@@ -77,7 +77,7 @@ func TestHostedScenePacksServeOnlyMatchingPublicMeshes(t *testing.T) {
 	if r := request(h, "POST", path); r.Code < 400 {
 		t.Fatal("unexpected upload route")
 	}
-	if r := request(h, "GET", "/offline-assets.json"); strings.Contains(r.Body.String(), "scene-maps/") || !strings.Contains(r.Body.String(), "scene-pack.js") {
+	if r := request(h, "GET", "/offline-assets.json"); strings.Contains(r.Body.String(), "scene-maps/") || !strings.Contains(r.Body.String(), "scene-runtime.") {
 		t.Fatal("preload the decoder only")
 	}
 	// Changing a file cannot serve different bytes under an immutable old URL.

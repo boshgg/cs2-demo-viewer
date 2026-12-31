@@ -2,6 +2,7 @@
 const scope = self.registration.scope;
 const namespace = 'cs2-viewer-shell-' + new URL(scope).pathname + '-';
 const current = namespace + viewerRelease + (typeof viewerNavigation === 'string' ? '-' + viewerNavigation : '');
+const sceneRuntime = /^scene-runtime\.[0-9a-f]{64}\.js$/;
 // Offline parsers are large and rarely change for UI releases. Reuse bytes
 // only from this viewer installation and only after checking the new digest.
 async function reuseParser(cache, url) {
@@ -28,7 +29,7 @@ self.addEventListener('install', event => event.waitUntil((async () => {
   // Do not flood a mobile connection with every map, language and the WASM
   // parser at once. An interrupted installation can resume this version only.
   const saved = new Set((await cache.keys()).map(request=>request.url));
-  const request = path=>new Request(new URL(path,scope),{cache:'no-cache',priority:'low'});
+  const request = path=>new Request(new URL(path,scope),{cache:sceneRuntime.test(path)?'default':'no-cache',priority:'low'});
   const assets = paths.filter(path=>path!=='offline-parser.wasm' && !saved.has(new URL(path,scope).href));
   for (let i=0; i<assets.length; i+=4) await cache.addAll(assets.slice(i,i+4).map(request));
   const parser = 'offline-parser.wasm', url = new URL(parser,scope).href;
@@ -47,6 +48,13 @@ self.addEventListener('fetch', event => {
   const path = new URL(event.request.url).pathname.slice(new URL(scope).pathname.length);
   // The 3D worker owns the verified, on-demand map and equipment caches.
   if (path.startsWith('scene-maps/') || path.startsWith('scene-detail/') || path.startsWith('scene-actors/')) return;
+  if (sceneRuntime.test(path)) {
+    // A new decoder has a different URL. A cache miss during a deployment
+    // must go to the requested hash, never to another installed version.
+    event.respondWith(caches.match(event.request,{cacheName:current})
+      .catch(()=>null).then(saved=>saved || fetch(event.request)));
+    return;
+  }
   if (path.startsWith('api/')) {
     // Map metadata can be reconstructed completely from the public, versioned map manifest.
     if (!/^api\/maps\/\w+$/.test(path)) return;

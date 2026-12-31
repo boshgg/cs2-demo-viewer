@@ -147,6 +147,7 @@ func (a *app) handler() http.Handler {
 	var sceneCatalog string
 	detailCatalog := a.registerSceneDetails(mux)
 	actorCatalog := a.registerSceneActors(mux)
+	sceneRuntime := registerSceneRuntime(mux, a.assets)
 	if a.hosted != nil {
 		serviceBase = a.hosted.base
 		sceneCatalog = a.registerScenePacks(mux)
@@ -166,6 +167,9 @@ func (a *app) handler() http.Handler {
 			return
 		}
 		paths := []string{"./", "en/", "hosted-config.js", "en/hosted-config.js"}
+		if sceneRuntime != "" {
+			paths = append(paths, sceneRuntime)
+		}
 		err := fs.WalkDir(a.assets, ".", func(name string, entry fs.DirEntry, err error) error {
 			if err != nil {
 				return err
@@ -173,7 +177,7 @@ func (a *app) handler() http.Handler {
 			if name == "locales" {
 				return fs.SkipDir
 			}
-			if entry.IsDir() {
+			if entry.IsDir() || (sceneRuntime != "" && sceneWorkerOnly(name)) {
 				return nil
 			}
 			switch filepath.Ext(name) {
@@ -199,6 +203,9 @@ func (a *app) handler() http.Handler {
 			base += "en/"
 		}
 		fmt.Fprintf(w, "window.ReplayHosted=%t;window.ReplayHostedBase=%q;window.ReplayServiceBase=%q;", a.hosted != nil, base, serviceBase)
+		if sceneRuntime != "" {
+			fmt.Fprintf(w, "window.ReplaySceneWorker=%q;", serviceBase+sceneRuntime)
+		}
 		if detailCatalog != "{}" {
 			fmt.Fprintf(w, "window.ReplaySceneDetail=%s;", detailCatalog)
 		}

@@ -1,7 +1,11 @@
 // One background job per map. Only compact, transferable draw buffers leave
 // the worker. User-selected VPKs are sliced locally, never uploaded.
 'use strict';
-importScripts('./scene-map.js', './scene-geometry.js', './scene-pack.js', './vendor/fzstd.js');
+// The content-addressed worker includes these dependencies. Keep standalone
+// operation for older pages that still use the unversioned worker URL.
+if (!globalThis.ScenePack) {
+  importScripts('./scene-map.js', './scene-geometry.js', './scene-pack.js', './vendor/fzstd.js');
+}
 
 function cache(op, map, value) {
   return new Promise((resolve, reject) => {
@@ -55,13 +59,15 @@ async function download(map,pack,base,retry,detail=false) {
   const root=new URL(base,self.location.href);
   if (root.origin!==self.location.origin || !root.pathname.endsWith('/')) throw new Error('network');
   const route=detail==='actors'?'scene-actors/':detail?'scene-detail/':'scene-maps/';
+  // Prioritize the playable base, then visible equipment, then the HD background.
+  const priority=detail==='actors'?'auto':detail?'low':'high';
   const url=new URL(route+map+'/'+pack.hash,root);
   const total=pack.size;
   let received=0, next=0;
   const progress=()=>postMessage({type:'download',source:'server',received,total});
   progress();
   const response=await fetch(url,{mode:'same-origin',credentials:'omit',referrerPolicy:'no-referrer',
-    redirect:'error',cache:retry?'reload':'default',priority:detail?'low':'high'});
+    redirect:'error',cache:retry?'reload':'default',priority});
   if (!response.ok) throw new Error('network');
   const reader=response.body?.getReader();
   if (!reader) {
@@ -152,7 +158,7 @@ async function preload(files) {
 // prepares detail. The GPU acknowledges each transfer before we decode more.
 let detailStream,remaining;
 async function startDetail({map,pack,base,tier,retry}) {
-  importScripts('./scene-detail.js');
+  if (!globalThis.SceneDetail) importScripts('./scene-detail.js');
   if (!SceneMap.canonical(map) || !['hd','full'].includes(tier) || !/^[a-f0-9]{64}$/.test(pack.hash) ||
       !Number.isInteger(pack.size) || pack.size<256 || pack.size>SceneDetail.maxFile) throw new Error('detail');
   const key='detail:'+tier+':'+map;
@@ -190,7 +196,7 @@ function detailNext(){
 }
 
 async function actorBatch({id,pack,base,retry}) {
-  importScripts('./scene-actor-pack.js');
+  if (!globalThis.SceneActorPack) importScripts('./scene-actor-pack.js');
   if(!SceneActorPack.families.includes(id) || !/^[a-f0-9]{64}$/.test(pack.hash) ||
       !Number.isInteger(pack.size) || pack.size<256 || pack.size>SceneActorPack.maxFile) throw new Error('actors');
   const key='actor:'+id;

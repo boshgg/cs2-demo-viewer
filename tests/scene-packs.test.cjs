@@ -64,6 +64,27 @@ function harness({store,respond,location=origin+'/viewer/en/scene-worker.js',ove
   return {prepare,messages,requests};
 }
 
+test('shared classic worker decodes the base map without calling importScripts even when opening a new equipment group',async()=>{
+  const scripts=['vendor/fzstd','scene-map','scene-geometry','scene-pack','scene-detail','scene-actor-pack','scene-worker'];
+  const code="'use strict';\n"+scripts.map(name=>fs.readFileSync(require.resolve('../web/'+name+'.js'),'utf8')).join('\n;\n');
+  const messages=[];
+  let imports=0;
+  const env={location:new URL(origin+base+'scene-runtime.'+'f'.repeat(64)+'.js'),
+    Uint8Array,URL,TextDecoder,TextEncoder,Blob,crypto:webcrypto,clearTimeout,setTimeout,
+    importScripts(){imports++;},async fetch(){return new Response(file);},
+    postMessage:m=>messages.push(m)};
+  env.self=env;
+  vm.runInNewContext(code,env);
+  await env.onmessage({data:query});
+  assert.equal(messages.at(-1).type,'ready');
+  assert.deepEqual([...messages.at(-1).world.indices],[0,1,2]);
+  assert.equal(typeof env.SceneDetail.open,'function');
+  assert.equal(typeof env.SceneActorPack.decode,'function');
+  await env.onmessage({data:{actors:true,id:'unknown'}});
+  await env.onmessage({data:{detail:true,map:'invalid'}});
+  assert.equal(imports,0);
+});
+
 test('hosted mobile worker loads only the requested public map without cookies or local files, including private mode',async()=>{
   const h=harness();
   const result=await h.prepare();
@@ -74,6 +95,7 @@ test('hosted mobile worker loads only the requested public map without cookies o
   const [{url,options}]=h.requests;
   assert.equal(url,origin+base+'scene-maps/'+map+'/'+query.pack.hash);
   assert.equal(options.credentials,'omit');
+  assert.equal(options.priority,'high');
   assert.equal(options.mode,'same-origin');
   assert.equal(options.redirect,'error');
   assert.equal(options.referrerPolicy,'no-referrer');

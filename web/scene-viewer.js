@@ -2,7 +2,7 @@
 (function (root) {
   'use strict';
   const $ = id => document.getElementById(id);
-  const workerURL = new URL('./scene-worker.js', document.currentScript.src);
+  const workerURL = new URL(root.ReplaySceneWorker || './scene-worker.js', document.currentScript.src);
   const {cap,move,axes} = root.ScenePose;
   const visibility = () => new URL(location.href).searchParams.get('view') === '3d';
 
