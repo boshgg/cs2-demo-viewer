@@ -101,6 +101,27 @@
 .scene-source p { margin: 9px 0; font-size: 13px; line-height: 1.65; color: #a7b6c3; overflow-wrap: anywhere; }
 .scene-source code, .scene-source strong { color: #dfebf5; font-size: 13px; }
 .scene-source #scene-message { color: #f1f6fa; font-size: 15px; }
+#scene-quality {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  padding: 12px 0; margin: 10px 0; border-block: 1px solid var(--edge);
+  font-size: 13px; font-weight: 600; color: #eaf5fd;
+}
+#scene-tier {
+  flex: 1 1 140px; width: auto; min-width: 0; min-height: 42px;
+  border-radius: 7px; border: 1px solid var(--edge); color: #eaf5fd;
+  background: #1a2632; padding: 5px 8px; font: inherit; cursor: pointer;
+}
+#scene-tier-state { flex-basis: 100%; color: #9fded9; font-size: 12px; font-weight: 500; line-height: 1.5; font-variant-numeric: tabular-nums; }
+#scene-manage { position: relative; }
+#scene-manage.scene-pending::after {
+  content: ""; position: absolute; bottom: -1px; left: 0; height: 3px;
+  border-radius: 2px; width: var(--detail, 0%); background: var(--mint);
+}
+#scene-tier-badge {
+  position: absolute; top: calc(100% + 4px); right: 0; white-space: nowrap;
+  border-radius: 4px; background: var(--pane); color: #b7ede9;
+  padding: 4px 6px; font-size: 10px; font-weight: 500; font-variant-numeric: tabular-nums;
+}
 .scene-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 5px; }
 #scene .scene-actions button { min-height: 44px; }
 #scene :is(#scene-close,#scene-retry,.scene-primary) { color: #092f31; background: var(--mint); border-color: var(--mint); }

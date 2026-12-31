@@ -51,16 +51,16 @@ async function verified(bytes,pack) {
   return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')===pack.hash;
 }
 
-async function download(map,pack,base,retry) {
+async function download(map,pack,base,retry,detail=false) {
   const root=new URL(base,self.location.href);
   if (root.origin!==self.location.origin || !root.pathname.endsWith('/')) throw new Error('network');
-  const url=new URL('scene-maps/'+map+'/'+pack.hash,root);
+  const url=new URL((detail?'scene-detail/':'scene-maps/')+map+'/'+pack.hash,root);
   const total=pack.size;
   let received=0, next=0;
   const progress=()=>postMessage({type:'download',source:'server',received,total});
   progress();
   const response=await fetch(url,{mode:'same-origin',credentials:'omit',referrerPolicy:'no-referrer',
-    redirect:'error',cache:retry?'reload':'default',priority:'high'});
+    redirect:'error',cache:retry?'reload':'default',priority:detail?'low':'high'});
   if (!response.ok) throw new Error('network');
   const reader=response.body?.getReader();
   if (!reader) {
@@ -147,9 +147,52 @@ async function preload(files) {
   postMessage({ type:'done', saved, total:files.length });
 }
 
+// The base layer stays interactive while a separate instance of this worker
+// prepares detail. The GPU acknowledges each transfer before we decode more.
+let detailStream,remaining;
+async function startDetail({map,pack,base,tier,retry}) {
+  importScripts('./scene-detail.js');
+  if (!SceneMap.canonical(map) || !['hd','full'].includes(tier) || !/^[a-f0-9]{64}$/.test(pack.hash) ||
+      !Number.isInteger(pack.size) || pack.size<256 || pack.size>SceneDetail.maxFile) throw new Error('detail');
+  const key='detail:'+tier+':'+map;
+  const saved=!retry && await optionalCache('get',key);
+  const cached=saved?.hash===pack.hash && await verified(saved.bytes,pack);
+  const bytes=cached?saved.bytes:await download(map,pack,base,retry,true);
+  if(!cached && !await verified(bytes,pack))throw new Error('detail');
+  detailStream=SceneDetail.open(bytes,map);
+  const {info,albedo,shade}=detailStream;
+  remaining=info.blocks;
+  postMessage({type:'progress',cached});
+  if(!cached) void optionalCache('put',key,{hash:pack.hash,bytes});
+  const bitmaps=[];
+  for(const channel of [albedo,shade]){
+    const blob=new Blob([channel],{type:'image/webp'});
+    const edge=info.grid*info.tile;
+    const down=tier==='hd' && edge>2560 && channel===albedo;
+    try{
+      const options={premultiplyAlpha:'none',colorSpaceConversion:'none'};
+      if(down) Object.assign(options,{resizeWidth:edge/2,resizeHeight:edge/2,resizeQuality:'medium'});
+      bitmaps.push(await createImageBitmap(blob,options));
+    }catch {
+      // Some older mobile browsers implement image decoding on the window only.
+      bitmaps.push(blob);
+    }
+  }
+  postMessage({type:'surfaces',bitmaps,info},bitmaps.filter(b=>!(b instanceof Blob)));
+}
+function detailNext(){
+  if(!detailStream || remaining<=0)throw new Error('detail');
+  const block=detailStream.next(fzstd);
+  remaining--;
+  postMessage({type:'block',remaining,...block},[block.vertex.buffer,block.index.buffer]);
+  if (!remaining)detailStream=null;
+}
+
 self.onmessage = async ({data}) => {
   try {
-    if (data.files) await preload(data.files);
+    if (data.detail) await startDetail(data);
+    else if(data.next) detailNext();
+    else if (data.files) await preload(data.files);
     else await prepare(data);
   } catch (e) {
     postMessage({ type:'error', code:e.message || 'format' });

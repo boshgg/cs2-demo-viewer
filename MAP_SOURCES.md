@@ -19,11 +19,25 @@ node tools/scene-packs/build.mjs "/path/to/game/csgo/maps" ./tmp/scene-maps de_a
 
 将生成的 `.csm` 文件放入站点的 `<data-dir>/scene-maps/`，确认服务账户有读取权限，再重启 Viewer。无需上传游戏目录。服务只加载清单内名称与文件头相符的独立文件，每个最多 8 MiB，合计最多 32 MiB。网站的 `hosted-config.js` 提供名称、摘要和大小。浏览器仅按该摘要访问 `scene-maps/<map>/<hash>`，更新地图后自动切换缓存版本。地图包不进入应用安装包、离线预下载清单或 Git 仓库。
 
+### 完整与高清地图
+
+可选显示层使用 [ValveResourceFormat 21.2.7894](https://www.nuget.org/packages/ValveResourceFormat/21.2.7894) 读取运营者提供的地图和共享材质。使用 .NET 11 SDK，先安装上面的 Node.js 依赖。在项目根目录按地图构建，例如
+
+```sh
+dotnet run -c Release --project tools/scene-packs/detail -- "/path/to/game/csgo" de_ancient ./tmp/scene-scratch
+node tools/scene-packs/detail/pack.mjs ./tmp/scene-scratch ./tmp/scene-detail de_ancient 0
+node tools/scene-packs/detail/pack.mjs ./tmp/scene-scratch ./tmp/scene-detail de_ancient
+```
+
+构建工具只读游戏安装目录。临时目录和游戏目录都应位于网站之外。使用同一地图版本生成轻量层及显示层。只将获准提供的 `de_*.full.csh`、`de_*.hd.csh` 放在 `<data-dir>/scene-detail/`，重启程序生效。两档可独立部署。单个文件上限 80 MiB，总上限 1 GiB。浏览器按需获取当前精度，校验摘要后按块解码。二进制文件不进 Git 或离线应用预下载列表，未配置、显存不足或加载失败时可继续使用轻量层。
+
+完整档按静态世界节点的可见绘制批次构建，重排索引并量化坐标，不做几何简化。高清档按世界坐标误差合并小面，保留贴图接缝和裁切边缘。两档都用预先合成的表面颜色与静态光照，省去动态阴影、粒子和高开销的实时材质计算。相机阻挡与道具范围计算仍使用独立的碰撞网格。手动选择旧版 VPK 时以该文件的碰撞网格为准，防止混合不同版本。
+
 ### 几何数据与限制
 
 代码读取 VPK 中 `maps/<map>/world_physics.vmdl_c` 的 PHYS 数据，按原始世界坐标构建静态三角网格和凸包。解析实现参考 [ValveResourceFormat 的 BinaryKV3 格式处理](https://github.com/ValveResourceFormat/ValveResourceFormat/blob/master/ValveResourceFormat/Resource/ResourceTypes/BinaryKV3.cs) 和 [Awpy 的地图几何说明](https://github.com/pnxenopoulos/awpy-data#geometry)。Zstandard 解压使用 [fzstd](https://github.com/101arrowz/fzstd)，许可见 `web/vendor/fzstd.js`。
 
-回放不启动游戏。地图采用分面色块，不含原版材质、灯光和特效。没有碰撞面的装饰物、动态门窗、破坏状态与烟雾遮挡可能与实战有差异。内置示例录像缺少真实高度，3D 示例只用于演示操作。
+回放不启动游戏。轻量层采用分面色块。完整和高清层使用压缩贴图，在可见模型留下的下方空隙用实际碰撞面补底。透明玻璃、动态门窗、破坏状态、部分装饰、混合材质、天空与烟雾遮挡可能与实战有差异。内置示例录像缺少真实高度，3D 示例只用于演示操作。
 
 ### 道具的可视范围
 

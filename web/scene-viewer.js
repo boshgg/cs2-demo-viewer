@@ -22,6 +22,11 @@
     const desktop=()=>root.ReplayHosted !== true;
     const packInfo=()=>desktop()?undefined:root.ReplayScenePacks?.[activeMap];
     const busy=()=>status==='reading'||status==='downloading'||status==='decoding';
+    const quality=root.SceneQuality?.create({workerURL,refresh(){dirty=true;draw();}});
+    function detail() {
+      if (enabled && ready() && state.data && selectedMap()===activeMap)
+        quality?.prepare(activeMap,source,renderer);
+    }
 
     function notify(value) {
       clearTimeout(notification);
@@ -74,7 +79,8 @@
       $('scene-browse').hidden=busy() || ['webgl','lost','gpu'].includes(status);
       $('scene-browse').textContent=online && ready()?'选用其他地图版本':'选择地图文件';
       $('scene-browse').classList.toggle('scene-primary',!ready() && $('scene-retry').hidden);
-      $('scene-guide').hidden=$('scene-browse').hidden || online || !$('scene-retry').hidden;
+      $('scene-guide').hidden=$('scene-browse').hidden || online || !$('scene-retry').hidden ||
+        (source==='steam' && !!root.ReplaySceneDetail?.[activeMap]);
       $('scene-online').hidden=!(online && ready());
       $('scene-forget').hidden=source!=='cached' || busy();
       $('scene-forget').textContent=packInfo()?'清除本机版本并使用在线地图':'清除此地图缓存';
@@ -171,10 +177,12 @@
       try {
         if (!renderer) renderer=root.SceneRenderer.create(canvas);
         resize();
+        quality?.reset();
         renderer.upload(mesh,activeMap);
         status='ready';
         sync();
         draw(true);
+        detail();
       } catch (e) {
         if (e.message?.startsWith('shader ')) console.warn(e.message);
         renderer?.dispose();
@@ -239,6 +247,7 @@
           !root.SceneMap.canonical(map) || signal?.aborted) return;
       if (map===activeMap && (ready() || busy())) return;
       activeMap=map;
+      quality?.reset();
       renderer?.clear();mesh=null;
       load();
       const task=worker;
@@ -255,9 +264,10 @@
       if (camera.mode==='free') camera.mode='pov';
       camera.yaw=0;camera.pitch=14;
       managing=false;
-      if (map===activeMap && (ready() || busy())) {sync();return;}
+      if (map===activeMap && (ready() || busy())) {sync();detail();return;}
       stopWorker();
       activeMap=map;
+      quality?.reset();
       renderer?.clear();mesh=null;
       // A 2D-only session must not download any 3D geometry.
       if (!desktop() && !enabled) {status='idle';source='';sync();return;}
@@ -320,7 +330,7 @@
       if (on) url.searchParams.set('view','3d'); else url.searchParams.delete('view');
       history.replaceState(null,'',url);
       if (!on) radar.resize();
-      else draw();
+      else {draw();detail();}
       updateUI(true);
     }
     function setCamera(mode) {
@@ -372,6 +382,7 @@
     $('scene-retry').addEventListener('click',()=>load(null,false,true));
     $('scene-files').addEventListener('change',e=>{importMaps(e.target.files);e.target.value='';});
     $('scene-forget').addEventListener('click',()=>{
+      quality?.reset();
       renderer?.clear();mesh=null;
       load(null,true);
     });
@@ -416,7 +427,7 @@
       }
     });
     canvas.addEventListener('webglcontextlost',e=>{
-      e.preventDefault();resetInput();renderer=null;status='lost';sync();
+      e.preventDefault();resetInput();quality?.reset(true);renderer=null;status='lost';sync();
     });
     canvas.addEventListener('webglcontextrestored',()=>{if (mesh) initialize();else if (state.data) load();});
     function resetInput() {

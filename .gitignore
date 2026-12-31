@@ -18,6 +18,11 @@
 /cache/
 /tools/scene-packs/node_modules/
 *.csm
+de_*.hd.csh
+de_*.full.csh
+de_*.csh.tmp
+/tools/scene-packs/detail/bin/
+/tools/scene-packs/detail/obj/
 *.vpk
 .vscode/
 .idea/

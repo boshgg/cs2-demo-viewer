@@ -1,5 +1,5 @@
-// WebGL 2. One immutable world VAO, two reusable instanced primitives.
-// No texture requests, light maps, shadows, physics stepping or per-seek work.
+// WebGL 2. The collision mesh stays available for camera queries, and the
+// optional static detail layer can be replaced without moving the playhead.
 (function (root) {
   'use strict';
   const mapVS = '#version 300 es\n' + [
@@ -21,6 +21,8 @@
     'flat in int material;',
     'uniform vec3 palette[16];',
     'uniform vec3 sky;',
+    'uniform vec3 eye;',
+    'uniform bool fillGaps;',
     'out vec4 pixel;',
     'void main(){',
     '  vec3 n=normalize(cross(dFdx(relative),dFdy(relative)));',
@@ -28,6 +30,17 @@
     '  float value=.80+.14*n.z+.075*n.x-.085*n.y;',
     '  vec3 base=palette[material]*value;',
     '  if(n.z>.72) base=mix(base,vec3(.61,.59,.55)*value,.84);',
+    '  if(fillGaps){',
+    '    if(relative.z>0.) discard;',
+    '    vec3 point=eye+relative;',
+    '    bool wall=abs(n.z)<.55;',
+    '    vec2 p=(wall?vec2(abs(n.x)>abs(n.y)?point.y:point.x,point.z):point.xy)/vec2(48.,36.);',
+    '    if(wall) p.x+=.5*mod(floor(p.y),2.);',
+    '    vec2 edge=abs(fract(p)-.5);',
+    '    float grout=smoothstep(.478,.51,max(edge.x,edge.y));',
+    '    float tone=fract(sin(dot(floor(p),vec2(12.75,19.42)))*4096.);',
+    '    base=mix(base,vec3(.69,.65,.59),.38)*(.97+.08*tone-.07*grout);',
+    '  }',
     '  float depth=1./gl_FragCoord.w;',
     '  pixel=vec4(mix(base,sky,clamp((depth-220.)*.000095,0.,.44)),1.);',
     '}'
@@ -90,12 +103,12 @@
     }
     return true;
   }
-  function ranges(chunks, planes, counts, offsets) {
+  function ranges(chunks, planes, counts, offsets, bytes=4) {
     let n = 0, end = -1;
     for (const chunk of chunks) {
       if (!visible(chunk,planes)) continue;
       if (chunk.start === end) counts[n-1] += chunk.count;
-      else { counts[n] = chunk.count; offsets[n++] = chunk.start*4; }
+      else { counts[n] = chunk.count; offsets[n++] = chunk.start*bytes; }
       end = chunk.start+chunk.count;
     }
     return n;
@@ -130,9 +143,14 @@
       for (const key of uniforms) result[key]=gl.getUniformLocation(prog,key);
       return result;
     }
-    const map=program(mapVS,mapFS,['vp','eye','sky','palette[0]']);
+    const map=program(mapVS,mapFS,['vp','eye','sky','palette[0]','fillGaps']);
     const rig=program(rigVS,rigFS,['vp','reveal']);
     const effects=root.SceneEffects.create(gl,program);
+    let surface;
+    function detail() {
+      if (!surface) surface=root.SceneSurface.create(gl,program,ranges,visible);
+      return surface;
+    }
     function allocate() {
       const vao=gl.createVertexArray();
       gl.bindVertexArray(vao);
@@ -167,7 +185,7 @@
     gl.enable(gl.DEPTH_TEST);
     gl.clearColor(...sky,1);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
-    function clear() { effects.clear();release(world); world=null; counts=offsets=null; }
+    function clear() { surface?.clear();effects.clear();release(world);world=null;counts=offsets=null; }
     function upload(mesh,name) {
       clear();
       world=allocate();
@@ -203,13 +221,26 @@
       gl.viewport(0,0,canvas.width,canvas.height);
       const hasEffects=effects.begin(sample,cam,canvas.width,canvas.height,world.geometry);
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT|gl.STENCIL_BUFFER_BIT);
+      frustum(cam.matrix,planes);
+      const detailed=surface?.draw(cam,planes,sky);
+      if (detailed) {
+        // Some panels only have a physics face. Fill holes from that
+        // face without ever drawing on top of an existing visual surface.
+        gl.stencilFunc(gl.EQUAL,0,255);
+        gl.stencilOp(gl.KEEP,gl.KEEP,gl.KEEP);
+      }
       gl.useProgram(map.prog);
+      gl.uniform1i(map.fillGaps,detailed?1:0);
       gl.uniformMatrix4fv(map.vp,false,cam.matrix);
       gl.uniform3fv(map.eye,cam.eye);
       gl.bindVertexArray(world.vao);
-      const n=ranges(world.chunks,frustum(cam.matrix,planes),counts,offsets);
+      const n=ranges(world.chunks,planes,counts,offsets);
       if (multi && n) multi.multiDrawElementsWEBGL(gl.TRIANGLES,counts,0,gl.UNSIGNED_INT,offsets,0,n);
       else for (let i=0;i<n;i++) gl.drawElements(gl.TRIANGLES,counts[i],gl.UNSIGNED_INT,offsets[i]);
+      if (detailed) {
+        gl.disable(gl.STENCIL_TEST);
+        gl.clear(gl.STENCIL_BUFFER_BIT);
+      }
       const groups=actors.world(sample,cam,mode);
       gl.useProgram(rig.prog);
       gl.uniformMatrix4fv(rig.vp,false,cam.matrix);
@@ -245,11 +276,12 @@
     }
     function dispose() {
       clear();
+      surface?.dispose();
       effects.dispose();
       for (const d of dyn) release(d);
       for (const p of programs) gl.deleteProgram(p);
     }
-    return {upload,render,clear,dispose};
+    return {upload,render,detail,clearDetail:()=>surface?.clear(),clear,dispose};
   }
   const api = {create,frustum,visible,ranges};
   if (typeof module==='object' && module.exports) module.exports=api;

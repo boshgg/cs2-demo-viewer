@@ -1,4 +1,4 @@
-param([string]$Version = '5.4.0')
+param([string]$Version = '5.5.0')
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use a numeric semantic version, for example 4.0.0.' }

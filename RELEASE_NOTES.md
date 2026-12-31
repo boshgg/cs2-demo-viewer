@@ -1,3 +1,10 @@
+## v5.5.0 · 3D 地图模型与静态材质
+
+- 3D 回放先显示轻量场景，后台准备当前地图的静态可见模型、材质和明暗，播放、拖动、切回合共用场景。
+- 在「地图 → 地图精度」选择完整、高清、轻量或自动。自动模式优先为手机选取高清档，为桌面机选取完整档。精度按设备保存。地图加载失败可重试。
+- 网页与桌面支持按需读取已部署的显示数据。安装包不内置游戏文件。手动选用本机 VPK 时保持该版本的碰撞网格。具体部署与限制见 MAP_SOURCES.md。
+- 3D replay now supports full-detail and mobile-friendly textured maps, with an instant lightweight scene during loading. Choose a quality level in Map. Optional data is provided separately by the installation operator.
+
 ## v5.4.0 · 3D 道具覆盖与受影响选手
 
 - 在第一人称、跟随和自由视角查看烟幕、燃烧区域、手雷冲击和闪光爆点。小地图同步显示范围。拖动、暂停和跳回合直接还原当前时刻。

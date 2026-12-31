@@ -145,6 +145,7 @@ func (a *app) handler() http.Handler {
 	serviceBase := "/"
 	var parserDigest string
 	var sceneCatalog string
+	detailCatalog := a.registerSceneDetails(mux)
 	if a.hosted != nil {
 		serviceBase = a.hosted.base
 		sceneCatalog = a.registerScenePacks(mux)
@@ -197,6 +198,9 @@ func (a *app) handler() http.Handler {
 			base += "en/"
 		}
 		fmt.Fprintf(w, "window.ReplayHosted=%t;window.ReplayHostedBase=%q;window.ReplayServiceBase=%q;", a.hosted != nil, base, serviceBase)
+		if detailCatalog != "{}" {
+			fmt.Fprintf(w, "window.ReplaySceneDetail=%s;", detailCatalog)
+		}
 		if a.hosted != nil {
 			fmt.Fprintf(w, "window.ReplayScenePacks=%s;", sceneCatalog)
 			fmt.Fprintf(w, "if ('serviceWorker' in navigator) window.addEventListener('load',async()=>{await window.ReplaySources?.catalogReady?.();navigator.serviceWorker.register(%q,{updateViaCache:'none'}).catch(()=>{});});", serviceBase+"offline-shell.js")
