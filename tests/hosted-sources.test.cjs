@@ -4,7 +4,96 @@ const createSources = require('../web/hosted-sources.js');
 const {loadReplay} = require('../web/replay-library.js');
 const insights = require('../web/hosted-insights.js');
 const scope = require('../web/team-economy.js');
+const fs = require('node:fs');
+const vm = require('node:vm');
 const onlineId = 'ca11ab1e', localId = 'local-ca11ab1e';
+
+test('the replay page warms only the catalog, shares the pending request and refreshes explicitly', async () => {
+  const js = fs.readFileSync(require.resolve('../web/hosted-sources.js'),'utf8');
+  let respond, localReads = 0;
+  const calls = [];
+  const window = {
+    ReplayHosted:true, ReplayServiceBase:'/viewer/',
+    document:{getElementById:id=>id==='replay-library',documentElement:{classList:{toggle(){}}}},
+    ReplayOfflineStore:{catalog:async()=>{localReads++; return {demos:[]};}},
+    fetch:(url,options)=>{calls.push([url,options]);return new Promise(resolve=>{respond=resolve;});}
+  };
+  vm.runInNewContext(js, {window, Response, AbortController, setTimeout, clearTimeout});
+  const sources = window.ReplaySources;
+  assert.equal(calls.length,1);
+  assert.equal(localReads,0);
+  assert.equal(calls[0][0],'/viewer/api/library/demos');
+  assert.equal(calls[0][1].cache,'no-store');
+  assert.equal(calls[0][1].priority,'high');
+  const opening = sources.replayCatalog({useWarm:true});
+  const ready = sources.catalogReady();
+  assert.equal(calls.length,1);
+  respond(Response.json({demos:[{id:onlineId}]}));
+  await ready;
+  assert.equal((await opening).demos[0].id,onlineId);
+  assert.equal((await sources.replayCatalog({useWarm:true})).demos[0].id,onlineId);
+  assert.equal(calls.length,1);
+  const refresh = sources.replayCatalog();
+  assert.equal(calls.length,2);
+  respond(Response.json({demos:[]}));
+  assert.equal((await refresh).demos.length,0);
+  assert.equal(localReads,3);
+  assert.ok(calls.every(([path,options])=>path==='/viewer/api/library/demos' && !options.body));
+});
+
+test('a late first open can use the page snapshot while revalidating, including a newly empty server', async t => {
+  t.mock.timers.enable({apis:['Date'],now:1000});
+  let respond, calls=0;
+  const sources = createSources(async()=>++calls===1 ? Response.json({demos:[{id:onlineId}]}) :
+    new Promise(resolve=>{respond=resolve;}),{catalog:async()=>({demos:[]})});
+  await sources.warmReplay();
+  t.mock.timers.tick(30000);
+  let preview;
+  const result=sources.replayCatalog({useWarm:true,onPartial:data=>{preview=data;}});
+  await new Promise(setImmediate);
+  assert.equal(preview.demos[0].id,onlineId);
+  assert.equal(calls,2);
+  respond(Response.json({demos:[]}));
+  assert.deepEqual((await result).demos,[]);
+});
+
+test('a stalled server body times out and retries once, late data cannot replace the successful catalog', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const seen = [];
+  let resolveBody;
+  const server = async (_, options) => {
+    seen.push(options.signal);
+    if (seen.length===1) return {ok:true,json:()=>new Promise(resolve=>{resolveBody=resolve;})};
+    return Response.json({demos:[{id:'fresh'}]});
+  };
+  const sources = createSources(server, {catalog:async()=>({demos:[]})});
+  const job = sources.replayCatalog();
+  await new Promise(setImmediate);
+  t.mock.timers.tick(6000);
+  assert.equal((await job).demos[0].id,'fresh');
+  assert.deepEqual(seen.map(signal=>signal.aborted),[true,false]);
+  resolveBody({demos:[{id:'stale'}]});
+  await new Promise(setImmediate);
+  assert.equal((await sources.replayCatalog({useWarm:true})).demos[0].id,'fresh');
+  assert.equal(seen.length,2);
+});
+
+test('a blocked IndexedDB catalog cannot hold the replay dialog or poller open forever', async t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  let blocked = true;
+  const network = async()=>Response.json({demos:[{id:onlineId}]});
+  const sources = createSources(network,{catalog:async()=>blocked ? new Promise(()=>{}) : {demos:[{id:localId}]}});
+  const preview = [];
+  const job = sources.replayCatalog({onPartial:data=>preview.push(data)});
+  await new Promise(setImmediate);
+  assert.equal(preview[0].demos[0].id,onlineId);
+  t.mock.timers.tick(5000);
+  const result = await job;
+  assert.match(result.sourceMessage,/离线录像超时/);
+  assert.equal(result.demos[0].id,onlineId);
+  blocked=false;
+  assert.deepEqual((await sources.replayCatalog()).demos.map(d=>d.id),[onlineId,localId]);
+});
 
 function setup(contentSHA256) {
   const networkCalls = [], browserCalls = [], preferences = new Map();

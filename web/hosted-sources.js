@@ -12,6 +12,9 @@
     const sources = factory(network, root.ReplayOfflineStore, storage, setReparseAccess);
     root.ReplaySources = sources;
     root.fetch = sources.fetch;
+    // Replay normally waits for a click. Start the small public catalog before
+    // the offline installer competes for bandwidth. Never prefetch demo data.
+    if (root.document.getElementById('replay-library')) void sources.warmReplay();
   }
 })(typeof window === 'object' ? window : globalThis, function (network, offline, storage, setReparseAccess) {
   'use strict';
@@ -35,25 +38,58 @@
     volatileSelection = ids;
     try { storage?.setItem(selectionKey, JSON.stringify([...ids])); } catch { /* Keep this tab usable. */ }
   }
-  let pendingRemote, previousRemote = [], sourceMessage = '';
-  async function onlineCatalog() {
-    if (!pendingRemote) pendingRemote = (async () => {
+  function bounded(task, ms, message, controller) {
+    let timer;
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(message));
+        controller?.abort();
+      }, ms);
+    });
+    return Promise.race([task, deadline]).finally(() => clearTimeout(timer));
+  }
+
+  // Keep only an in-page snapshot. The catalog can contain owner-only entries,
+  // so it must never enter the service worker cache or persistent storage.
+  let pendingRemote, lastRemote, freshUntil = 0;
+  async function requestCatalog(signal) {
+    const res = await network('/api/library/demos', {cache:'no-store', priority:'high', signal});
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (!Array.isArray(data.demos)) throw new Error('录像目录格式无效');
+    return data;
+  }
+  async function readOnline() {
+    for (let attempt = 0; ; attempt++) {
+      const controller = new AbortController();
       try {
-        const res = await network('/api/library/demos', {cache: 'no-store'});
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        if (!Array.isArray(data.demos)) throw new Error('录像目录格式无效');
-        previousRemote = data.demos;
-        sourceMessage = '';
+        const data = await bounded(requestCatalog(controller.signal), 6000, '读取服务器录像列表超时。', controller);
         setReparseAccess?.(data.canReparse === true);
-        return { demos: previousRemote, scanning: !!data.scanning };
+        lastRemote = {demos:data.demos, scanning:!!data.scanning};
+        freshUntil = Date.now() + 10000;
+        return lastRemote;
       } catch (err) {
+        if (!attempt && controller.signal.aborted) continue;
+        freshUntil = 0;
         setReparseAccess?.(false);
-        sourceMessage = '服务器录像库暂不可用，可继续使用本地离线录像。' + err.message;
-        return { demos: previousRemote, scanning: false };
-      } finally { pendingRemote = null; }
-    })();
+        return {demos:lastRemote?.demos || [], scanning:false,
+          error:'服务器录像库暂不可用，可继续使用本地离线录像。' + err.message};
+      }
+    }
+  }
+  function onlineCatalog(useWarm = false) {
+    if (pendingRemote) return pendingRemote;
+    if (useWarm && lastRemote && Date.now() < freshUntil && !lastRemote.scanning) return Promise.resolve(lastRemote);
+    pendingRemote = readOnline().finally(() => { pendingRemote = null; });
     return pendingRemote;
+  }
+  async function localCatalog(replay = false) {
+    try {
+      const task = offline.catalog();
+      return await (replay ? bounded(task, 5000, '读取本机离线录像超时，可刷新重试。') : task);
+    } catch (error) {
+      return {demos:[],scanning:false,error:'此浏览器无法访问离线存储。' + error.message};
+    }
   }
   let sourceGroups = new Map();
   function canonicalId(id) { return sourceGroups.get(id)?.id || id; }
@@ -88,23 +124,46 @@
     sourceGroups = index;
     return demos;
   }
-  async function list(analyses) {
-    let offlineMessage = '';
-    const localCatalog = async () => {
-      try { return await offline.catalog(); }
-      catch (error) {
-        offlineMessage = '此浏览器无法访问离线存储。' + error.message;
-        return {demos:[],scanning:false};
-      }
-    };
-    const [remote, local] = await Promise.all([onlineCatalog(), localCatalog()]);
+  function mergeCatalog(remote, local, analyses) {
     const ids = selections();
     const rows = remote.demos.map(demo => ({ ...scopedName(demo, false), analysis: ids.has(demo.id) }));
     rows.push(...local.demos.map(demo => scopedName(demo, true)));
     const merged = groupCopies(rows);
     const legacyCount = local.demos.filter(row => row.status === 'ready' && !row.contentSHA256).length;
     const identityMessage = legacyCount ? `${legacyCount} 场旧离线缓存待校验。重新选择原文件即可补全跨来源去重。` : '';
-    return { demos: analyses ? merged.filter(d => d.analysis) : merged, scanning: !!(remote.scanning || local.scanning), maxDemos: 0, sourceMessage:[sourceMessage, offlineMessage].filter(Boolean).join(' '), identityMessage };
+    return { demos: analyses ? merged.filter(d => d.analysis) : merged, scanning: !!(remote.scanning || local.scanning), maxDemos: 0, sourceMessage:[remote.error, local.error].filter(Boolean).join(' '), identityMessage };
+  }
+  async function list(analyses) {
+    const [remote, local] = await Promise.all([onlineCatalog(), localCatalog()]);
+    return mergeCatalog(remote, local, analyses);
+  }
+  // Only replay may display a partial catalog. Analysis workspaces require
+  // both sources before resolving duplicate IDs and pruning selections.
+  async function replayCatalog({useWarm = false, onPartial} = {}) {
+    const remote = onlineCatalog(useWarm), local = localCatalog(true);
+    let preview;
+    if (onPartial) {
+      // The user may open the library long after the page loaded. Show the
+      // in-memory result while revalidating, but never use it as the final list.
+      if (useWarm && pendingRemote && lastRemote?.demos.length) {
+        onPartial({...mergeCatalog(lastRemote,{demos:[]},false), directory, waiting:'both'});
+      }
+      const {first, online} = await Promise.race([
+        remote.then(first => ({first,online:true})),
+        local.then(first => ({first,online:false})),
+      ]);
+      if (first.demos.length && (online || !useWarm || !lastRemote?.demos.length)) {
+        const empty = {demos:[]};
+        preview = online ? mergeCatalog(first,empty,false) : mergeCatalog(empty,first,false);
+        onPartial({...preview, directory, waiting:online ? 'offline' : 'online'});
+      }
+    }
+    const [server, browser] = await Promise.all([remote, local]);
+    if (preview && (!browser.demos.length || !server.demos.length)) {
+      return {...preview, directory, scanning:!!(server.scanning || browser.scanning),
+        sourceMessage:[server.error,browser.error].filter(Boolean).join(' ')};
+    }
+    return {...mergeCatalog(server,browser,false),directory};
   }
   async function fetchSource(input, options = {}) {
     // Application API calls use root-relative paths. Assets and provider requests pass through.
@@ -159,5 +218,6 @@
     if (method !== 'GET') return response({error:'此操作仅适用于桌面版查看器。'}, 403);
     return network(input, options);
   }
-  return { fetch: fetchSource, isLocal, canonicalId, canonicalize };
+  return { fetch: fetchSource, isLocal, canonicalId, canonicalize, replayCatalog,
+    warmReplay: () => onlineCatalog(true), catalogReady: () => pendingRemote };
 });

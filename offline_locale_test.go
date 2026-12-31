@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http/httptest"
 	"regexp"
@@ -9,8 +11,8 @@ import (
 	"testing"
 )
 
-// Cache.addAll is atomic. A single stale or redirected manifest entry can
-// leave both interfaces unavailable when players later disconnect.
+// The worker waits for all batches to complete before switching versions.
+// A stale or redirected manifest entry would prevent the installation.
 func TestHostedBilingualOfflineManifest(t *testing.T) {
 	assets, err := fs.Sub(webFiles, "web")
 	if err != nil {
@@ -28,6 +30,11 @@ func TestHostedBilingualOfflineManifest(t *testing.T) {
 		res := httptest.NewRecorder()
 		handler.ServeHTTP(res, req)
 		return res
+	}
+	if wasm, err := fs.ReadFile(assets, "offline-parser.wasm"); err == nil {
+		if !strings.Contains(get("offline-shell.js").Body.String(), fmt.Sprintf("const viewerParser = \"%x\";", sha256.Sum256(wasm))) {
+			t.Fatal("worker must check the bundled parser before reusing an older installation")
+		}
 	}
 	var entries []string
 	if err := json.Unmarshal(get("offline-assets.json").Body.Bytes(), &entries); err != nil {

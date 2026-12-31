@@ -15,6 +15,7 @@ test('installed shell serves both page languages and one copy of CSS, radar and 
   const entries = [...pages, ...scripts, ...[...pages, ...scripts].map(p => 'en/' + p), ...shared];
   const href = path => new URL(path,scope).href;
   const cache = {
+    keys:async () => [...saved.keys()].map(url => new Request(url)),
     addAll:async requests => {
       for (const req of requests) saved.set(req.url, new Response(req.url));
     },

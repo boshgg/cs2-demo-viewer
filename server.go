@@ -141,8 +141,18 @@ func (a *app) handler() http.Handler {
 	navigation, _ := fs.ReadFile(a.assets, "navigation.css")
 	navigationVersion := fmt.Sprintf("%x", sha256.Sum256(navigation))[:16]
 	serviceBase := "/"
+	var parserDigest string
 	if a.hosted != nil {
 		serviceBase = a.hosted.base
+		// A UI-only release can reuse an installed offline parser. Stream the
+		// embedded file once at startup, never on a catalog or page request.
+		if f, err := a.assets.Open("offline-parser.wasm"); err == nil {
+			h := sha256.New()
+			if _, err := io.Copy(h, f); err == nil {
+				parserDigest = hex.EncodeToString(h.Sum(nil))
+			}
+			f.Close()
+		}
 	}
 	mux.HandleFunc("GET /offline-assets.json", func(w http.ResponseWriter, r *http.Request) {
 		if a.hosted == nil {
@@ -184,7 +194,7 @@ func (a *app) handler() http.Handler {
 		}
 		fmt.Fprintf(w, "window.ReplayHosted=%t;window.ReplayHostedBase=%q;window.ReplayServiceBase=%q;", a.hosted != nil, base, serviceBase)
 		if a.hosted != nil {
-			fmt.Fprintf(w, "if ('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register(%q,{updateViaCache:'none'}).catch(()=>{}));", serviceBase+"offline-shell.js")
+			fmt.Fprintf(w, "if ('serviceWorker' in navigator) window.addEventListener('load',async()=>{await window.ReplaySources?.catalogReady?.();navigator.serviceWorker.register(%q,{updateViaCache:'none'}).catch(()=>{});});", serviceBase+"offline-shell.js")
 		}
 	})
 	// Previously installed workers can still be registered with an old ?v= URL.
@@ -199,6 +209,7 @@ func (a *app) handler() http.Handler {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		fmt.Fprintf(w, "const viewerRelease = %q;\n", appVersion)
 		fmt.Fprintf(w, "const viewerNavigation = %q;\n", navigationVersion)
+		fmt.Fprintf(w, "const viewerParser = %q;\n", parserDigest)
 		_, _ = w.Write(script)
 	})
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {

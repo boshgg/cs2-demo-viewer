@@ -2,12 +2,40 @@
 const scope = self.registration.scope;
 const namespace = 'cs2-viewer-shell-' + new URL(scope).pathname + '-';
 const current = namespace + viewerRelease + (typeof viewerNavigation === 'string' ? '-' + viewerNavigation : '');
+// Offline parsers are large and rarely change for UI releases. Reuse bytes
+// only from this viewer installation and only after checking the new digest.
+async function reuseParser(cache, url) {
+  if (typeof viewerParser !== 'string' || !viewerParser) return false;
+  try {
+    for (const name of (await caches.keys()).reverse()) {
+      if (!name.startsWith(namespace) || name === current) continue;
+      const prior = await caches.match(url, {cacheName:name});
+      if (!prior?.ok) continue;
+      const digest = await crypto.subtle.digest('SHA-256', await prior.clone().arrayBuffer());
+      const hash = Array.from(new Uint8Array(digest), b=>b.toString(16).padStart(2,'0')).join('');
+      if (hash !== viewerParser) continue;
+      await cache.put(url, prior);
+      return true;
+    }
+  } catch { /* Unreadable cache. Fall back to a normal download. */ }
+  return false;
+}
 self.addEventListener('install', event => event.waitUntil((async () => {
-  const res = await fetch(new URL('offline-assets.json',scope),{cache:'no-store'});
+  const res = await fetch(new URL('offline-assets.json',scope),{cache:'no-store',priority:'low'});
   if (!res.ok) throw new Error('Offline asset list unavailable');
   const cache = await caches.open(current);
   const paths = await res.json();
-  await cache.addAll(paths.map(path=>new Request(new URL(path,scope),{cache:'reload'})));
+  // Do not flood a mobile connection with every map, language and the WASM
+  // parser at once. An interrupted installation can resume this version only.
+  const saved = new Set((await cache.keys()).map(request=>request.url));
+  const request = path=>new Request(new URL(path,scope),{cache:'no-cache',priority:'low'});
+  const assets = paths.filter(path=>path!=='offline-parser.wasm' && !saved.has(new URL(path,scope).href));
+  for (let i=0; i<assets.length; i+=4) await cache.addAll(assets.slice(i,i+4).map(request));
+  const parser = 'offline-parser.wasm', url = new URL(parser,scope).href;
+  if (paths.includes(parser) && !saved.has(url) && !await reuseParser(cache,url)) {
+    await cache.addAll([request(parser)]);
+  }
+  // No activation or removal of the old working cache until all batches succeed.
   await self.skipWaiting();
 })()));
 self.addEventListener('activate', event => event.waitUntil((async () => {

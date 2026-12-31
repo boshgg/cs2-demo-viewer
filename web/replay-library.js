@@ -159,8 +159,11 @@
   }
   const viewStorageKey = 'cs2-replay-library-view-v1';
   const statusLabels = { discovered: '未解析', queued: '等待解析', parsing: '正在解析', ready: '已有缓存', error: '解析失败' };
-  function create({ document: doc = document, fetch: fetcher = fetch, storage, onSelect, onOpen, setTimeout: schedule = setTimeout, clearTimeout: unschedule = clearTimeout } = {}) {
+  function create({ document: doc = document, fetch: fetcher = fetch, sources = globalThis.ReplaySources, storage, onSelect, onOpen, setTimeout: schedule = setTimeout, clearTimeout: unschedule = clearTimeout } = {}) {
     const $ = id => doc.getElementById(id), dialog = $('replay-library'), list = $('replay-library-list');
+    const hosted = typeof sources?.replayCatalog === 'function';
+    const message = $('replay-library-message'), count = $('replay-library-count'), refreshButton = $('replay-library-refresh');
+    let optionRows, lastOptions, lastView;
     let demos = [], scanning = false, open = false, loading = false, refreshing = false, timer = null, request = 0, previousFocus = null;
     let preferences = {}; try { storage ??= globalThis.localStorage; preferences = JSON.parse(storage?.getItem(viewStorageKey) || '{}') || {}; } catch { /* Private/disabled storage does not prevent local playback. */ }
     let mode = preferences.mode === 'folders' ? 'folders' : 'all', folder = typeof preferences.folder === 'string' && /^(root|unavailable|path:.+)$/.test(preferences.folder) ? preferences.folder : 'all';
@@ -172,14 +175,32 @@
       $('replay-library-folder-field').hidden = mode !== 'folders';
       $('replay-library-folder-note').hidden = mode !== 'folders';
       $('replay-library-expansion-controls').hidden = mode !== 'folders';
-      const folders = $('replay-library-folder'), options = folderOptions(demos, true); folders.replaceChildren();
-      const addOption = (value, label) => { const option = make('option', label); option.value = value; folders.append(option); };
-      addOption('all', '全部文件夹'); for (const option of options) addOption(option.key, `${option.label} · ${option.count} 场`);
-      if (folder !== 'all' && !options.some(option => option.key === folder)) addOption(folder, `${folderLabel(folder)} · 暂无录像`);
-      folders.value = folder;
-      const shown = demos.filter(demo => matches(demo, $('replay-library-search').value) && (mode !== 'folders' || inFolder(demo, folder, true)));
-      $('replay-library-count').textContent = `${uniqueDemos(shown).length} / ${uniqueDemos(demos).length} 场`;
-      $('replay-library-refresh').disabled = loading || refreshing || scanning;
+      // A mobile select can still be open during polling. Do not tear down
+      // the picker on every search keystroke or when only parse status changed.
+      const folders = $('replay-library-folder'), waiting = loading && !demos.length;
+      if (mode === 'folders' && optionRows !== demos) {
+        optionRows = demos;
+        const options = folderOptions(demos, true);
+        const signature = JSON.stringify(options);
+        if (lastOptions !== signature) {
+          lastOptions = signature;
+          folders.replaceChildren();
+          const addOption = (value, label) => { const option = make('option', label); option.value = value; folders.append(option); };
+          addOption('all', '全部文件夹'); for (const option of options) addOption(option.key, `${option.label} · ${option.count} 场`);
+          if (folder !== 'all' && !options.some(option => option.key === folder)) addOption(folder, `${folderLabel(folder)} · 暂无录像`);
+          folders.value = folder;
+        }
+      }
+      folders.disabled = waiting;
+      refreshButton.disabled = loading || refreshing || (!hosted && scanning);
+      list.setAttribute('aria-busy', String(waiting));
+      count.classList.toggle('u453-a', waiting);
+      const query = $('replay-library-search').value;
+      if (lastView && lastView.demos === demos && lastView.mode === mode && lastView.folder === folder &&
+        lastView.query === query && lastView.waiting === waiting && lastView.scanning === scanning) return;
+      lastView = { demos, mode, folder, query, waiting, scanning };
+      const shown = demos.filter(demo => matches(demo, query) && (mode !== 'folders' || inFolder(demo, folder, true)));
+      count.textContent = waiting ? '读取中…' : `${uniqueDemos(shown).length} / ${uniqueDemos(demos).length} 场`;
       list.replaceChildren();
       renderedGroups.clear();
       for (const group of viewFolderGroups(shown, mode, folder)) {
@@ -231,34 +252,60 @@
         container.append(row);
         }
       }
-      if (!shown.length) list.append(make('p', demos.length ? '当前文件夹或搜索没有匹配的录像，可切换文件夹或显示全部。' : scanning ? '正在发现录像，请稍候…' : '选择存放 .dem 或 .zip 的文件夹，或在添加录像后点击刷新。', 'replay-library-empty'));
+      if (!shown.length && !waiting) {
+        const empty = hosted ? '暂无录像，可刷新列表或导入本地离线 Demo。' : '选择存放 .dem 或 .zip 的文件夹，或在添加录像后点击刷新。';
+        list.append(make('p', demos.length ? '当前文件夹或搜索没有匹配的录像，可切换文件夹或显示全部。' : scanning ? '正在发现录像，请稍候…' : empty, 'replay-library-empty'));
+      }
     }
     function poll() {
       unschedule(timer); timer = null;
       if (open && (scanning || demos.some(demo => demo.status === 'queued' || demo.status === 'parsing'))) timer = schedule(() => { void reload(); }, 1200);
     }
-    async function reload() {
-      const current = ++request; loading = true; render();
+    async function reload(useWarm = false, manual = false) {
+      const current = ++request;
+      unschedule(timer); timer = null;
+      loading = true;
+      if (manual || !demos.length) {
+        message.textContent = hosted ? '正在读取服务器和本机录像列表…' : '正在读取录像库…';
+        message.classList.toggle('is-error',false);
+      }
+      render();
       try {
-        const [catalog, info] = await Promise.all([
-          fetcher('/api/library/demos', { cache: 'no-store' }).then(json),
-          fetcher('/api/library', { cache: 'no-store' }).then(json),
-        ]);
+        let catalog, info;
+        if (hosted) {
+          const onPartial = demos.length ? undefined : partial => {
+            if (!open || current !== request) return;
+            demos = partial.demos;
+            $('replay-library-directory').textContent = partial.directory;
+            message.textContent = partial.waiting === 'both' ? '正在更新录像列表，可先播放已有录像。' :
+              partial.waiting === 'online' ? '正在读取服务器录像，离线录像可以先播放。' : '服务器录像可以播放，正在读取本机离线录像…';
+            render();
+          };
+          catalog = await sources.replayCatalog({useWarm,onPartial});
+          info = {directory:catalog.directory, identityMessage:catalog.identityMessage, result:{errors:catalog.sourceMessage ? [catalog.sourceMessage] : []}};
+        } else {
+          [catalog, info] = await Promise.all([
+            fetcher('/api/library/demos', { cache: 'no-store' }).then(json),
+            fetcher('/api/library', { cache: 'no-store' }).then(json),
+          ]);
+        }
         if (!open || current !== request) return;
         demos = Array.isArray(catalog) ? catalog : Array.isArray(catalog.demos) ? catalog.demos : [];
         scanning = catalog.scanning === true || info.scanning === true;
         $('replay-library-directory').textContent = info.directory || '本地录像文件夹';
         $('replay-library-directory').title = info.directory || '';
         const errors = Array.isArray(info.result?.errors) ? info.result.errors : [];
-        $('replay-library-message').textContent = scanning ? '正在扫描文件夹及所有子文件夹，校验并合并相同录像…' : errors.length ? errors.map(item => typeof item === 'string' ? serverText(item) : serverText(item.message || item.error) || '读取失败').join('；') : '只在选择后解析；已有缓存直接载入，其他录像不会自动解析。';
-        $('replay-library-message').classList.toggle('is-error', errors.length > 0);
-        if (info.identityMessage) $('replay-library-message').textContent += ' ' + info.identityMessage;
+        message.textContent = scanning ? '正在扫描文件夹及所有子文件夹，校验并合并相同录像…' : errors.length ? errors.map(item => typeof item === 'string' ? serverText(item) : serverText(item.message || item.error) || '读取失败').join('；') : '只在选择后解析；已有缓存直接载入，其他录像不会自动解析。';
+        message.classList.toggle('is-error', errors.length > 0);
+        if (info.identityMessage) message.textContent += ' ' + info.identityMessage;
       } catch (error) {
         if (open && current === request) { $('replay-library-message').textContent = `无法读取本地录像库：${error.message}。可点击刷新重试。`; $('replay-library-message').classList.toggle('is-error', true); }
       } finally { if (current === request) { loading = false; if (open) { render(); poll(); } } }
     }
     async function refresh() {
-      if (loading || refreshing || scanning) return;
+      if (loading || refreshing) return;
+      if (hosted) return reload(false,true);
+      if (scanning) return;
       refreshing = true; render(); $('replay-library-message').textContent = '正在刷新文件夹…';
       try { const result = await json(await fetcher('/api/library/refresh', { method: 'POST' })); scanning = result.scanning === true; await reload(); }
       catch (error) { if (open) { $('replay-library-message').textContent = `刷新失败：${error.message}。已有录像仍可选择，可再次刷新重试。`; $('replay-library-message').classList.toggle('is-error', true); } }
@@ -273,8 +320,9 @@
       if (open) return;
       open = true; previousFocus = doc.activeElement; onOpen?.();
       if (typeof dialog.showModal === 'function') dialog.showModal(); else dialog.hidden = false;
-      $('open-replay-library').setAttribute('aria-expanded', 'true'); $('replay-library-search').focus();
-      void reload();
+      $('open-replay-library').setAttribute('aria-expanded', 'true');
+      if (!globalThis.matchMedia?.('(pointer: coarse)').matches) $('replay-library-search').focus();
+      void reload(true);
     }
     $('open-replay-library').addEventListener('click', show);
     $('empty-replay-library').addEventListener('click', show);

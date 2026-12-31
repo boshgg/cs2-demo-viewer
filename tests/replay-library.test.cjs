@@ -44,7 +44,7 @@ function page(initial = [], options = {}) {
     }
     throw new Error(`Unexpected library request ${url}`);
   };
-  const injected = { document, fetch, storage,
+  const injected = { document, fetch, storage, sources: options.sources,
     setTimeout: callback => { const id = ++nextTimer; timers.set(id, callback); return id; }, clearTimeout: id => timers.delete(id) };
   let api, location = { href: options.href || 'http://127.0.0.1:8771/' };
   if (options.application) {
@@ -326,6 +326,73 @@ test('opening and searching the actual library dialog never starts parsing', asy
   assert.equal(p.get('replay-library').open, false);
   assert.equal(p.selected[0].id, 'two');
   assert.equal(p.document.activeElement, p.get('open-replay-library'));
+});
+
+test('hosted folder view shows online matches before a slow browser catalog, then merges and keeps the filter', async () => {
+  const pending = deferred();
+  const calls = [];
+  let browserReads = 0;
+  const hash = 'b1'.repeat(32);
+  const sources = require('../web/hosted-sources.js')(async (url, init) => {
+    calls.push(url);
+    return response({demos: [demo('online','ready',{contentSHA256:hash})]});
+  }, {catalog:async () => { ++browserReads; return pending.promise; }});
+  const p = page([], {sources, request:sources.fetch});
+  p.api.show();
+  p.change('replay-library-mode','folders');
+  const count = p.get('replay-library-count');
+  const loading = count.textContent;
+  const empty = p.text();
+  await settle();
+  const online = p.rows().map(row => row.dataset.demoId);
+  const folders = p.get('replay-library-folder').children.map(item=>item.value);
+  p.change('replay-library-folder','path:服务器在线/season');
+  pending.resolve({demos:[demo('local-copy','ready',{contentSHA256:hash}), demo('local-other')]});
+  await settle();
+  assert.doesNotMatch(loading, /0 \/ 0/);
+  assert.doesNotMatch(empty,/选择存放|添加录像/);
+  assert.deepEqual(online,['online']);
+  assert.ok(folders.includes('path:服务器在线/season'));
+  assert.deepEqual(calls,['/api/library/demos']);
+  assert.equal(browserReads,1);
+  assert.equal(count.textContent,'1 / 2 场');
+  assert.equal(p.get('replay-library-folder').value,'path:服务器在线/season');
+  assert.equal(p.rows().length,1);
+  assert.equal(p.get('replay-library-refresh').disabled,false);
+  await p.api.refresh();
+  assert.equal(calls.length,2,'one request per explicit refresh');
+  assert.equal(browserReads,2);
+});
+
+test('slow online requests do not block offline playback or replace the view after closing it', async () => {
+  const pending = deferred();
+  const sources = require('../web/hosted-sources.js')(() => pending.promise,
+    {catalog:async()=>({demos:[demo('local-ready','ready')]})});
+  const p = page([], {sources, request:sources.fetch});
+  p.api.show();
+  await settle();
+  const row = p.rows()[0];
+  row?.children[1].click();
+  pending.resolve(response({demos:[demo('late-server')]}));
+  await settle();
+  assert.equal(p.selected[0]?.id,'local-ready');
+  assert.equal(p.api.isOpen(),false);
+  assert.deepEqual(p.rows().map(r=>r.dataset.demoId), ['local-ready']);
+  assert.equal(p.timers.size,0);
+});
+
+test('the hosted library offers a recovery path on failure instead of telling visitors to choose a local directory', async () => {
+  let unavailable = true;
+  const sources = require('../web/hosted-sources.js')(async () =>
+    unavailable ? response({},503) : response({demos:[demo('back')]}),{catalog:async()=>({demos:[]})});
+  const p = page([], {sources, request:sources.fetch});
+  p.api.show(); await settle();
+  assert.match(p.get('replay-library-message').textContent, /服务器录像库暂不可用/);
+  assert.doesNotMatch(p.text(),/选择存放/);
+  assert.equal(p.get('replay-library-refresh').disabled,false);
+  unavailable = false;
+  await p.api.refresh();
+  assert.deepEqual(p.rows().map(r=>r.dataset.demoId),['back']);
 });
 
 test('deduplicated sources are visible and missing sources only disable unparsed recordings', async () => {

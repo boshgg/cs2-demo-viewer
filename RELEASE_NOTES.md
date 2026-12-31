@@ -1,3 +1,9 @@
+## v5.1.1 · 录像库优先加载
+
+- 网页回放打开时提前读取服务器录像目录，仅获取列表。服务器和浏览器离线录像哪边先到就能先播放，加载中显示进度提示，刷新保留文件夹和搜索条件。
+- 后台离线资源分批下载，可续传已完成的文件。更新时校验并复用相同的解析器，减少重复下载。
+- The replay library loads the online catalog early and shows playable demos as each source becomes available. Offline setup resumes in small batches and reuses an identical cached parser.
+
 ## v5.1.0 · 手机横屏回放
 
 - 手机横屏时，地图上方的导航和工具收进右下角菜单，底部保留一行播放控制。切换方向时保留选手、回合、倍速和播放进度。

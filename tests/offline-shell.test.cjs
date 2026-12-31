@@ -12,3 +12,67 @@ test('online pages and workers follow deployment, offline reload uses installed 
   assert.equal(await (await worker(false)('hosted-config.js')).text(),'installed bundle');
   assert.equal(worker(false)('api/demos/private'),undefined);
 });
+
+const {webcrypto,createHash}=require('node:crypto');
+const source=fs.readFileSync(require.resolve('../web/offline-shell.js'),'utf8');
+const scope='https://example.test/viewer/', href=path=>new URL(path,scope).href;
+const parser='offline-parser.wasm';
+const digest=text=>createHash('sha256').update(text).digest('hex');
+function installer(oldParser) {
+  const assets=['./','en/',...Array.from({length:212},(_,i)=>'app-'+i+'.js')];
+  assets.splice(55,0,parser);
+  const previous='cs2-viewer-shell-/viewer/-old';
+  const events={}, batches=[], stored=new Map();
+  let installed=false, interrupted=false;
+  const cache={
+    keys:async()=>[...stored.keys()].map(url=>new Request(url)),
+    addAll:async requests=>{
+      const paths=Array.from(requests,r=>r.url.slice(scope.length));
+      batches.push(paths);
+      if (interrupted && paths.includes('app-19.js')) throw Error('interrupted');
+      for (const req of requests) stored.set(req.url,new Response(req.url));
+    },
+    put:async(url,res)=>stored.set(String(url),res),
+  };
+  const sandbox={viewerRelease:'new', viewerParser:digest('matching'), crypto:webcrypto, URL,Request,Response,
+    self:{registration:{scope},addEventListener:(name,fn)=>events[name]=fn,skipWaiting:()=>{installed=true;}},
+    caches:{open:async()=>cache, keys:async()=>['unrelated-cache',previous,'cs2-viewer-shell-/viewer/-new'],
+      match:async (url,options)=>{
+        assert.equal(options.cacheName,previous);
+        assert.equal(String(url),href(parser));
+        return oldParser && new Response(oldParser);
+      }},
+    fetch:async url=>{assert.equal(String(url),href('offline-assets.json'));return Response.json(assets);}
+  };
+  vm.runInNewContext(source,sandbox);
+  return {batches,stored,installed:()=>installed,install(fail=false) {
+    interrupted=fail;
+    let done;
+    events.install({waitUntil:promise=>done=promise});
+    return done;
+  }};
+}
+test('offline preparation runs in small batches, resumes completed assets and never activates an incomplete bundle',async()=>{
+  const run=installer();
+  await assert.rejects(run.install(true),/interrupted/);
+  assert.equal(run.installed(),false);
+  assert.ok(run.stored.size>0 && run.stored.size<215);
+  const completed=[...run.stored.keys()];
+  run.batches.length=0;
+  await run.install();
+  assert.ok(run.installed());
+  assert.equal(run.stored.size,215);
+  assert.ok(run.batches.every(batch=>batch.length<=4));
+  assert.deepEqual(run.batches.at(-1),[parser]);
+  assert.ok(run.batches.flat().every(path=>!completed.includes(href(path))));
+});
+test('only an identical, previously installed offline parser can skip the large download',async()=>{
+  for(const prior of ['matching','outdated']){
+    const run=installer(prior);
+    await run.install();
+    assert.ok(run.installed());
+    assert.equal(run.stored.size,215);
+    assert.equal(run.batches.flat().includes(parser),prior!=='matching');
+    assert.equal(await run.stored.get(href(parser)).text(),prior==='matching'?'matching':href(parser));
+  }
+});
