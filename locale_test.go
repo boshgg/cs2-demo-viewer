@@ -60,7 +60,7 @@ func TestViewerHomeLinks(t *testing.T) {
 						if strings.Contains(body, `class="site-home"`) {
 							t.Errorf("%s: root installations must not link to themselves", r.URL)
 						}
-					} else if !strings.Contains(body, `href="`+mode.base+`navigation.css"`) {
+					} else if !regexp.MustCompile(`href="` + regexp.QuoteMeta(mode.base) + `page-[a-z]+\.[0-9a-f]{64}\.css"`).MatchString(body) {
 						t.Errorf("%s: expected shared navigation styles", r.URL)
 					} else if !strings.Contains(body, `class="site-home" href="`+mode.target+`" aria-label="`+label+`"`) {
 						t.Errorf("%s: missing site home link", r.URL)

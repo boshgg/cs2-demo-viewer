@@ -55,7 +55,7 @@ func TestHostedBilingualOfflineManifest(t *testing.T) {
 	}
 	refs := regexp.MustCompile(`(?:src|href)="/viewer/([^"?#]*)`)
 	for _, prefix := range []string{"", "en/"} {
-		for _, path := range []string{"", "index.html", "analysis.html", "statistics.html", "insights.html", "hosted-config.js", "offline-worker.js", "lang.js"} {
+		for _, path := range []string{"", "index.html", "analysis.html", "statistics.html", "insights.html", "offline-worker.js"} {
 			if !files[prefix+path] {
 				t.Errorf("missing offline asset %q", prefix+path)
 			}
@@ -83,9 +83,12 @@ func TestHostedBilingualOfflineManifest(t *testing.T) {
 			}
 		}
 	}
-	for _, shared := range []string{"navigation.css", "maps/manifest.json"} {
-		if !files[shared] || files["en/"+shared] {
-			t.Errorf("shared asset listed incorrectly: %s", shared)
+	if !files["maps/manifest.json"] || files["en/maps/manifest.json"] {
+		t.Error("shared map manifest listed incorrectly")
+	}
+	for _, bundled := range []string{"navigation.css", "style.css", "lang.js", "hosted-config.js"} {
+		if files[bundled] || files["en/"+bundled] {
+			t.Errorf("offline install would request a duplicate copy of %s", bundled)
 		}
 	}
 	// The WASM and shim are generated during packaging, after CI unit tests.

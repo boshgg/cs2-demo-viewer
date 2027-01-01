@@ -2,7 +2,23 @@
 const scope = self.registration.scope;
 const namespace = 'cs2-viewer-shell-' + new URL(scope).pathname + '-';
 const current = namespace + viewerRelease + (typeof viewerNavigation === 'string' ? '-' + viewerNavigation : '');
-const versionedCode = /^(?:scene-runtime|(?:en\/)?page-[a-z]+)\.[0-9a-f]{64}\.js$/;
+const versionedCode = /^(?:(?:scene-runtime|(?:en\/)?page-[a-z]+)\.[0-9a-f]{64}\.js|page-[a-z]+\.[0-9a-f]{64}\.css)$/;
+const pagePath = /^(?:en\/)?(?:(?:index|analysis|statistics|insights)\.html)?$/;
+
+// A connection can remain open for minutes without delivering headers.
+// Only a normal page visit can use this timeout. Keep the network request
+// if there is no installed HTML, and always honor an explicit hard reload.
+async function revalidate(request,path,cacheKey) {
+  const live=fetch(request,{cache:'no-cache'});
+  if(request.mode!=='navigate' || !pagePath.test(path) || request.cache==='reload' || request.cache==='no-store')return live;
+  let timer;
+  try {
+    const fallback=new Promise(resolve=>{
+      timer=setTimeout(()=>resolve(caches.match(cacheKey,{cacheName:current}).catch(()=>null)),2500);
+    });
+    return (await Promise.race([live,fallback])) || live;
+  } finally {clearTimeout(timer);}
+}
 // Offline parsers are large and rarely change for UI releases. Reuse bytes
 // only from this viewer installation and only after checking the new digest.
 async function reuseParser(cache, url) {
@@ -98,7 +114,7 @@ self.addEventListener('fetch', event => {
     // disconnected sessions. Immutable radar artwork can stay cache-first.
     if (!path.startsWith('maps/') && !path.startsWith('icons/')) {
       try {
-        const live = await fetch(event.request, {cache:'no-cache'});
+        const live = await revalidate(event.request,path,url.href);
         if (live.ok || live.status < 500) return live;
         return await caches.match(url.href, {cacheName:current}) || live;
       } catch (error) {

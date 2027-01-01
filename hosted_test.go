@@ -148,7 +148,7 @@ func TestHostedPublicLibraryAndOwnerControls(t *testing.T) {
 	if res := do("GET", "/api/demos/"+ready.ID, "owner"); res.Code != 200 {
 		t.Fatal("owner lost cached replay", res.Code)
 	}
-	if res := do("GET", "/statistics.html", ""); res.Code != 200 || !strings.Contains(res.Body.String(), `href="/viewer/analysis.html"`) || !strings.Contains(res.Body.String(), `src="/viewer/hosted-config.js"`) {
+	if res := do("GET", "/statistics.html", ""); res.Code != 200 || !strings.Contains(res.Body.String(), `href="/viewer/analysis.html"`) || !strings.Contains(res.Body.String(), `src="/viewer/page-bootstrap.`) {
 		t.Fatal("bad hosted navigation")
 	}
 	if res := do("GET", "/api/maps/de_ancient", ""); res.Code != 200 || !strings.Contains(res.Body.String(), "/viewer/maps/") {

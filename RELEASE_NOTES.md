@@ -1,3 +1,9 @@
+## v5.7.3 · 减少网页版启动时的网络请求
+
+- 网页回放首次打开时，页面所需的脚本和样式由 12 个请求合并为 3 个。中英文使用同一份页面样式，四个页面共用各自语言的启动脚本。
+- 再次打开时可复用未变的脚本和样式。普通访问等待页面响应超过 2.5 秒时，可先打开本机已安装的离线页面。在线录像列表继续实时读取，本地离线录像留在当前设备上。
+- The hosted replay page now starts with three script and stylesheet requests, down from twelve. A stalled return visit can open the installed interface after 2.5 seconds. Online demo lists still come from the server.
+
 ## v5.7.2 · 3D 地图下载中断后自动续传
 
 - Ancient 等地图的完整及高清模型遇到断流或请求卡住时，从缺失位置自动续传。慢速连接会使用更小的分片，完整校验通过后再切换画面。

@@ -39,10 +39,14 @@ func registerSceneRuntime(mux *http.ServeMux, assets fs.FS) string {
 }
 
 func registerViewerJS(mux *http.ServeMux, name string, body []byte) string {
+	return registerViewerAsset(mux, name, ".js", "application/javascript; charset=utf-8", body)
+}
+
+func registerViewerAsset(mux *http.ServeMux, name, suffix, mime string, body []byte) string {
 	digest := fmt.Sprintf("%x", sha256.Sum256(body))
-	path := name + "." + digest + ".js"
+	path := name + "." + digest + suffix
 	mux.HandleFunc("GET /"+path, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Content-Type", mime)
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		w.Header().Set("ETag", `"`+digest+`"`)
 		http.ServeContent(w, r, path, time.Time{}, bytes.NewReader(body))

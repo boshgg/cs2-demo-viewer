@@ -152,7 +152,6 @@ func (a *app) handler() http.Handler {
 	var pages hostedBundles
 	if a.hosted != nil {
 		serviceBase = a.hosted.base
-		pages = registerHostedBundles(mux, a.assets, locale)
 		sceneCatalog = a.registerScenePacks(mux)
 		// A UI-only release can reuse an installed offline parser. Stream the
 		// embedded file once at startup, never on a catalog or page request.
@@ -174,7 +173,10 @@ func (a *app) handler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		paths := []string{"./", "en/", "hosted-config.js", "en/hosted-config.js"}
+		paths := []string{"./", "en/"}
+		if !pages.inlined["hosted-config.js"] {
+			paths = append(paths, "hosted-config.js", "en/hosted-config.js")
+		}
 		paths = append(paths, pages.paths...)
 		if sceneRuntime != "" {
 			paths = append(paths, sceneRuntime)
@@ -204,11 +206,11 @@ func (a *app) handler() http.Handler {
 		}
 		jsonResponse(w, 200, paths)
 	})
-	mux.HandleFunc("GET /hosted-config.js", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
+	// This configuration contains only public, process-wide data. The hosted
+	// bootstrap and the compatibility endpoint must yield the same bytes.
+	writePublicConfig := func(w io.Writer, english bool) {
 		base := serviceBase
-		if r.Context().Value(localeContextKey{}) == "en" {
+		if english {
 			base += "en/"
 		}
 		fmt.Fprintf(w, "window.ReplayHosted=%t;window.ReplayHostedBase=%q;window.ReplayServiceBase=%q;", a.hosted != nil, base, serviceBase)
@@ -228,6 +230,14 @@ func (a *app) handler() http.Handler {
 			fmt.Fprintf(w, "window.ReplayScenePacks=%s;", sceneCatalog)
 			fmt.Fprintf(w, "if ('serviceWorker' in navigator) window.addEventListener('load',async()=>{await window.ReplaySources?.catalogReady?.();navigator.serviceWorker.register(%q,{updateViaCache:'none'}).catch(()=>{});});", serviceBase+"offline-shell.js")
 		}
+	}
+	if a.hosted != nil {
+		pages = registerHostedBundles(mux, a.assets, locale, writePublicConfig)
+	}
+	mux.HandleFunc("GET /hosted-config.js", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		writePublicConfig(w, r.Context().Value(localeContextKey{}) == "en")
 	})
 	// Previously installed workers can still be registered with an old ?v= URL.
 	// Serve the deployed version through those URLs to let the browser migrate.
@@ -340,6 +350,11 @@ func (a *app) handler() http.Handler {
 			}
 			if strings.HasSuffix(path, ".html") {
 				links := languageLinks(serviceBase, r.URL, english)
+				// Both locales use one immutable CSS URL, even with an older
+				// worker which maps English styles to the shared cache.
+				if css := pages.pages[path].css; english && css != "" {
+					source = strings.Replace(source, `href="`+prefix+css+`"`, `href="`+serviceBase+css+`"`, 1)
+				}
 				if serviceBase != "/" {
 					links = siteHomeLink(english) + links
 					// Old workers serve en/*.css cache-first. Share the main CSS URL

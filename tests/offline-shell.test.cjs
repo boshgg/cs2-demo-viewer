@@ -15,11 +15,13 @@ test('online pages and workers follow deployment, offline reload uses installed 
 
 test('only versioned workers and page bundles are cache-first, with a network fallback during updates',async()=>{
   const script='scene-runtime.'+'a'.repeat(64)+'.js';
-  for(const file of [script,'page-index.'+'b'.repeat(64)+'.js','en/page-statistics.'+'1'.repeat(64)+'.js']){
+  for(const file of [script,'page-index.'+'b'.repeat(64)+'.js','en/page-statistics.'+'1'.repeat(64)+'.js',
+      'page-index.'+'c'.repeat(64)+'.css','en/page-bootstrap.'+'9'.repeat(64)+'.js']){
     for (const online of [true,false]) assert.equal(await (await worker(online)(file)).text(),'installed bundle');
     assert.equal(await (await worker(true,false)(file)).text(),'deployed version');
   }
-  for(const other of ['scene-runtime.js',script.slice(1),'en/'+script,'scene-worker.js',script.replace('a.','X.')]){
+  for(const other of ['scene-runtime.js',script.slice(1),'en/'+script,'scene-worker.js',script.replace('a.','X.'),
+      'page-index.css','page-index.'+'0'.repeat(63)+'.css','scene-runtime.'+'a'.repeat(64)+'.css']){
     assert.equal(await (await worker(true)(other)).text(),'deployed version');
   }
 });
@@ -37,6 +39,50 @@ const source=fs.readFileSync(require.resolve('../web/offline-shell.js'),'utf8');
 const scope='https://example.test/viewer/', href=path=>new URL(path,scope).href;
 const parser='offline-parser.wasm';
 const digest=text=>createHash('sha256').update(text).digest('hex');
+test('a stalled navigation can use its own installed shell while a fresh response or explicit reload wins',async()=>{
+  const events={},timers=new Set(),calls=[],matches=[];
+  let answer;
+  const sandbox={viewerRelease:'new',URL,Response,
+    self:{registration:{scope},addEventListener:(name,fn)=>events[name]=fn},
+    fetch:req=>new Promise(resolve=>{calls.push(req.url);answer=body=>resolve(new Response(body));}),
+    caches:{match:async(url,opts)=>{
+      assert.equal(opts.cacheName,'cs2-viewer-shell-/viewer/-new');
+      matches.push(url);
+      if(url!==href('statistics.html'))return new Response('cached '+url);
+    }},
+    setTimeout:(fn,ms)=>{assert.equal(ms,2500);timers.add(fn);return fn;},
+    clearTimeout:fn=>timers.delete(fn)};
+  vm.runInNewContext(source,sandbox);
+  const load=(path,cache='default',mode='navigate')=>{
+    let result;
+    events.fetch({request:{url:href(path),method:'GET',mode,cache},respondWith:v=>result=v});
+    return result;
+  };
+  const expire=()=>{assert.equal(timers.size,1);for(const fn of timers)fn();};
+  const slow=load('en/?demo=local-example&round=17');
+  expire();
+  assert.equal(await (await slow).text(),'cached '+href('en/'));
+  answer('late');
+  assert.equal(timers.size,0);
+  assert.deepEqual(matches,[href('en/')]);
+  const fast=load('analysis.html');
+  answer('live');
+  assert.equal(await (await fast).text(),'live');
+  assert.equal(timers.size,0);
+  const missing=load('statistics.html?mode=multi');
+  expire();
+  await new Promise(resolve=>setImmediate(resolve));
+  answer('eventual');
+  assert.equal(await (await missing).text(),'eventual');
+  for(const [path,cache,mode] of [['','reload'],['en/','no-store'],['index.html','default','cors'],['unknown.html'],['offline-worker.js']]){
+    const res=load(path,cache,mode);
+    assert.equal(timers.size,0);
+    answer('fresh');assert.equal(await (await res).text(),'fresh');
+  }
+  assert.equal(load('api/library/demos'),undefined);
+  assert.deepEqual(matches,[href('en/'),href('statistics.html')]);
+  assert.equal(calls.length,8);
+});
 function installer(oldParser) {
   const assets=['./','en/',...Array.from({length:212},(_,i)=>'app-'+i+'.js')];
   assets.splice(55,0,parser);
