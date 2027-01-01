@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 	"sort"
 	"strconv"
@@ -103,68 +102,6 @@ func (b *playbackBuilder) add(f Frame) error {
 	return nil
 }
 
-// Read legacy caches a frame at a time. A long match can exceed 200 MB of
-// uncompressed JSON, most of which is identical player loadout information.
-func (b *playbackBuilder) read(ctx context.Context, key statisticsSnapshot) error {
-	f, err := os.Open(key.file)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return err
-	}
-	defer gz.Close()
-	limited := &io.LimitedReader{R: contextReader{ctx, gz}, N: maxUploadBytes + 1}
-	dec := json.NewDecoder(limited)
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		return errors.New("bad playback cache")
-	}
-	d := &b.index.Demo
-	fields := map[string]any{"id": &d.ID, "name": &d.Name, "map": &d.Map, "tickRate": &d.TickRate, "duration": &d.Duration, "sampleRate": &d.SampleRate,
-		"rounds": &d.Rounds, "players": &d.Players, "events": &d.Events, "shots": &d.Shots, "damage": &d.Damage, "utilities": &d.Utilities, "warnings": &d.Warnings,
-		"synthetic": &d.Synthetic, "statisticsVersion": &d.StatisticsVersion, "movementVersion": &d.MovementVersion, "viewVersion": &d.ViewVersion}
-	for dec.More() {
-		tok, err := dec.Token()
-		if err != nil {
-			return err
-		}
-		if tok == "frames" {
-			if tok, err := dec.Token(); err != nil || tok != json.Delim('[') {
-				return errors.New("missing frame list")
-			}
-			for dec.More() {
-				var frame Frame
-				if err := dec.Decode(&frame); err != nil {
-					return err
-				}
-				if err := b.add(frame); err != nil {
-					return err
-				}
-			}
-			if _, err = dec.Token(); err != nil {
-				return err
-			}
-			continue
-		}
-		field := fields[tok.(string)]
-		if field == nil {
-			field = new(json.RawMessage)
-		}
-		if err := dec.Decode(field); err != nil {
-			return err
-		}
-	}
-	if _, err := dec.Token(); err != nil {
-		return err
-	}
-	if _, err := dec.Token(); err != io.EOF || limited.N <= 0 {
-		return errors.New("bad playback trailer")
-	}
-	return nil
-}
-
 func (b *playbackBuilder) write(ctx context.Context, key statisticsSnapshot, out io.Writer) error {
 	d := &b.index.Demo
 	if len(b.parts) == 0 || d.ID != key.id || key.mapName != "" && d.Map != key.mapName {
@@ -221,7 +158,7 @@ func (b *playbackBuilder) write(ctx context.Context, key statisticsSnapshot, out
 
 func buildPlaybackPack(ctx context.Context, key statisticsSnapshot, out io.Writer) error {
 	var b playbackBuilder
-	if err := b.read(ctx, key); err != nil {
+	if err := readReplayCache(ctx, key, &b.index.Demo, b.add); err != nil {
 		return fmt.Errorf("read playback: %w", err)
 	}
 	return b.write(ctx, key, out)

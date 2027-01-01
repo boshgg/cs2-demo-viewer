@@ -1,5 +1,7 @@
 package main
 
+import "slices"
+
 const currentMovementVersion = 1
 
 type DemoData struct {
@@ -173,6 +175,37 @@ type Frame struct {
 	Players  []PlayerFrame `json:"players"`
 	Grenades []Grenade     `json:"grenades"`
 	Bomb     *Bomb         `json:"bomb,omitempty"`
+}
+
+// Equipment snapshots are immutable after capture. Reuse only equal values
+// from the previous sample, preserving nil (unobserved) vs empty (observed).
+// A player joining or leaving can change indices even in sorted frames.
+func (f *Frame) reuseLoadouts(prev *Frame) {
+	if f.CTName == prev.CTName {
+		f.CTName = prev.CTName
+	}
+	if f.TName == prev.TName {
+		f.TName = prev.TName
+	}
+	for i := 0; i < min(len(f.Players), len(prev.Players)); i++ {
+		cur, old := &f.Players[i], &prev.Players[i]
+		if cur.ID != old.ID {
+			continue
+		}
+		cur.ID = old.ID
+		if cur.Weapon == old.Weapon {
+			cur.Weapon = old.Weapon
+		}
+		if cur.Movement == old.Movement {
+			cur.Movement = old.Movement
+		}
+		if (cur.Weapons == nil) == (old.Weapons == nil) && slices.Equal(cur.Weapons, old.Weapons) {
+			cur.Weapons = old.Weapons
+		}
+		if (cur.Inventory == nil) == (old.Inventory == nil) && slices.Equal(cur.Inventory, old.Inventory) {
+			cur.Inventory = old.Inventory
+		}
+	}
 }
 
 type Round struct {

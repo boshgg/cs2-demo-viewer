@@ -1,3 +1,9 @@
+## v5.7.4 · 降低录像解析和统计时的内存峰值
+
+- 解析和重新解析录像时逐帧写入回放缓存，数据分析逐帧读取。相邻帧中相同的装备记录共享内存，原有采样精度和缓存格式保持不变。
+- 网页服务器将新录像解析与需要读取整场比赛的分析任务排队处理。已有的分回合回放、录像列表和网站健康检查仍可访问。
+- Replay caches now stream frame by frame and reuse unchanged equipment across samples. Hosted parsing and full-match analysis share a queue to limit peak memory. Existing recordings and caches remain compatible.
+
 ## v5.7.3 · 减少网页版启动时的网络请求
 
 - 网页回放首次打开时，页面所需的脚本和样式由 12 个请求合并为 3 个。中英文使用同一份页面样式，四个页面共用各自语言的启动脚本。

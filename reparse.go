@@ -260,7 +260,11 @@ func writeReparseCache(ctx context.Context, file string, data any) error {
 		return err
 	}
 	gz, _ := gzip.NewWriterLevel(f, gzip.BestSpeed)
-	err = json.NewEncoder(gz).Encode(data)
+	if replay, ok := data.(*DemoData); ok {
+		err = writeReplayJSON(ctx, gz, replay)
+	} else {
+		err = json.NewEncoder(gz).Encode(data)
+	}
 	if closeErr := gz.Close(); err == nil {
 		err = closeErr
 	}

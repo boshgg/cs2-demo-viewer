@@ -1,13 +1,9 @@
 package main
 
 import (
-	"compress/gzip"
 	"context"
 	"encoding/json"
-	"fmt"
-	"io"
 	"net/http"
-	"os"
 )
 
 type statisticsSnapshot struct {
@@ -117,32 +113,9 @@ func (a *app) statisticsResult(w http.ResponseWriter, r *http.Request) {
 }
 
 func readStatisticsDemo(ctx context.Context, snapshot statisticsSnapshot) (*DemoData, error) {
-	f, err := os.Open(snapshot.file)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	gz, err := gzip.NewReader(f)
-	if err != nil {
-		return nil, err
-	}
-	defer gz.Close()
-	limited := &io.LimitedReader{R: contextReader{ctx, gz}, N: maxUploadBytes + 1}
-	decoder := json.NewDecoder(limited)
 	var data DemoData
-	if err := decoder.Decode(&data); err != nil {
+	if err := readReplayCache(ctx, snapshot, &data, nil); err != nil {
 		return nil, err
-	}
-	// Reading through EOF verifies the gzip trailer/CRC and rejects extra JSON.
-	var extra any
-	if err := decoder.Decode(&extra); err != io.EOF {
-		return nil, fmt.Errorf("invalid cache trailer: %v", err)
-	}
-	if limited.N <= 0 {
-		return nil, fmt.Errorf("decoded replay exceeds the size limit")
-	}
-	if data.ID != snapshot.id || (snapshot.mapName != "" && data.Map != snapshot.mapName) {
-		return nil, fmt.Errorf("cache identity mismatch")
 	}
 	return &data, nil
 }

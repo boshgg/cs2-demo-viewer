@@ -455,6 +455,9 @@ func parseDemoReader(ctx context.Context, source io.Reader, size int64, id, name
 			}
 		}
 		sort.Slice(frame.Players, func(i, j int) bool { return frame.Players[i].ID < frame.Players[j].ID })
+		if n := len(d.Frames); n > 0 {
+			frame.reuseLoadouts(&d.Frames[n-1])
+		}
 		// Multiple events in one tick must not create zero-duration duplicate snapshots.
 		if len(d.Frames) > 0 && frame.T <= d.Frames[len(d.Frames)-1].T {
 			d.Frames[len(d.Frames)-1] = frame

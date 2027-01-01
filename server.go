@@ -854,11 +854,7 @@ func (a *app) worker() {
 		}
 		a.mu.Unlock()
 		if j != nil {
-			if j.reparseBase != nil {
-				a.processReparse(j)
-			} else {
-				a.process(j)
-			}
+			a.processQueued(j)
 			continue
 		}
 		select {
@@ -868,6 +864,26 @@ func (a *app) worker() {
 		}
 	}
 }
+
+func (a *app) processQueued(j *job) {
+	// On a small hosted instance a parse and a statistics/search request
+	// must not hold two entire matches at once. Serving existing replay parts,
+	// the catalogue, and health checks does not need this gate.
+	if a.hosted != nil {
+		select {
+		case a.statisticsGate <- struct{}{}:
+			defer func() { <-a.statisticsGate }()
+		case <-j.ctx.Done():
+			// Let the normal handlers release staged files on cancellation.
+		}
+	}
+	if j.reparseBase != nil {
+		a.processReparse(j)
+	} else {
+		a.process(j)
+	}
+}
+
 func (a *app) process(j *job) {
 	defer a.cleanupDeletedSource(j)
 	if !a.persistent && j.ownedSource {
@@ -897,7 +913,7 @@ func (a *app) process(j *job) {
 		f, err = os.Create(j.result)
 		if err == nil {
 			gz, _ := gzip.NewWriterLevel(f, gzip.BestSpeed)
-			err = json.NewEncoder(gz).Encode(d)
+			err = writeReplayJSON(j.ctx, gz, d)
 			if e := gz.Close(); err == nil {
 				err = e
 			}
