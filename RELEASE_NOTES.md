@@ -1,3 +1,9 @@
+## v5.7.2 · 3D 地图下载中断后自动续传
+
+- Ancient 等地图的完整及高清模型遇到断流或请求卡住时，从缺失位置自动续传。慢速连接会使用更小的分片，完整校验通过后再切换画面。
+- 下载模型时预读下一回合，仍可直接跳转任意回合。地图菜单显示已下载的数据量、自动续传和模型准备进度。中断后可点「重试」继续，无需清除缓存。
+- Full and HD maps now resume interrupted downloads in smaller ranges. You can still seek to any round while the map loads. The Map menu shows transfer progress and distinguishes a connection issue from a graphics error.
+
 ## v5.7.1 · 修复已看过的地图停在轻量预览
 
 - 旧版 VPK 碰撞缓存不再阻止 Ancient 等地图加载高清或完整模型。新选的本机地图版本仍按手动选择显示。

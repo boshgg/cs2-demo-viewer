@@ -80,65 +80,123 @@ function mapKeys(map,includeLocal) {
     ...['hd','full'].flatMap(tier=>[detailKey(map,tier),...segmentKeys(map,tier)])];
 }
 
-// Persist only complete ranges. A page reload, a map change or an interrupted
-// connection can reuse them. A complete SHA-256 check precedes any decoding.
+// A busy sibling must not hide a hung request. The timeout is per request
+// and restarts with every chunk, not a deadline for the whole transfer.
+async function fetchSpan(url,options,requests,from,until,total,attempt,write) {
+  const controller=new AbortController();
+  requests.add(controller);
+  let timer;
+  function arm(){
+    clearTimeout(timer);
+    timer=setTimeout(()=>controller.abort(),40000);
+  }
+  try {
+    arm();
+    const bounds=from+'-'+(until-1);
+    // A distinct retry URL avoids revalidation of a stale partial response.
+    const target=attempt?url.href+'?bytes='+bounds:url;
+    const res=await fetch(target,{...options,cache:'no-store',signal:controller.signal,headers:{Range:'bytes='+bounds}});
+    if (res.status===200) throw new Error('whole');
+    if (res.status===304 || res.status===408 || res.status===429 || res.status>=500) throw new Error('transient');
+    if (res.status!==206 || res.headers.get('Content-Range')!=='bytes '+bounds+'/'+total) throw new Error('network');
+    const reader=res.body?.getReader();
+    if (!reader) throw new Error('whole');
+    let offset=from;
+    arm();
+    try {
+      for (;;) {
+        const {value,done}=await reader.read();
+        if (done) break;
+        if (!value.byteLength) continue;
+        if (offset+value.byteLength>until) throw new Error('network');
+        arm();
+        await write(value);
+        offset+=value.byteLength;
+      }
+    } finally {reader.releaseLock();}
+    if (offset!==until) throw new Error('short');
+  } catch (err) {
+    const stalled=controller.signal.aborted;
+    controller.abort();
+    if (stalled || err.name==='TimeoutError') throw new Error('timeout');
+    if (['TypeError','AbortError','NetworkError'].includes(err.name)) throw new Error('transient');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    requests.delete(controller);
+  }
+}
+
+// Keep existing 2 MiB cache slots. On slow links request smaller spans
+// inside each slot. No partial data is decoded before the full SHA-256 check.
 async function segmentedMap(url,map,tier,pack,options,onProgress) {
   const bytes=new Uint8Array(pack.size);
   const count=Math.ceil(pack.size/segmentSize);
-  let next=0, received=0, last=0, lastAt=Date.now();
-  const controller=new AbortController();
-  function advance(n) {
+  const slow=/^(slow-)?2g$/.test(globalThis.navigator?.connection?.effectiveType);
+  const small=256*1024, requests=new Set();
+  let windowSize=slow?small:segmentSize, failure=null;
+  let next=0, received=0, last=0, lastAt=Date.now(), waiting=0;
+  function advance(n,force=false) {
     received+=n;
-    if (received-last>=256*1024 || received===pack.size || Date.now()-lastAt>=3000) {
+    if (force || received-last>=256*1024 || received===pack.size || Date.now()-lastAt>=1500) {
       lastAt=Date.now();
       last=received;
-      onProgress(received);
+      onProgress(received,waiting>0);
     }
   }
   async function lane() {
-    while (next<count && !controller.signal.aborted) {
+    while (next<count && !failure) {
       const i=next++, start=i*segmentSize, end=Math.min(start+segmentSize,pack.size);
       const key=partKey(map,tier,i);
       const saved=await optionalCache('get',key);
-      if (saved?.hash===pack.hash && saved.bytes instanceof Uint8Array && saved.bytes.length===end-start) {
+      let offset=start, attempts=0, checkpoint=Date.now();
+      if (saved?.hash===pack.hash && saved.bytes instanceof Uint8Array &&
+          (saved.bytes.length===end-start || (saved.partial===true && saved.bytes.length<end-start))) {
         bytes.set(saved.bytes,start);
-        advance(end-start);
-        continue;
+        offset+=saved.bytes.length;
+        advance(offset-start);
       }
-      if (controller.signal.aborted) return;
-      const range='bytes='+start+'-'+(end-1);
-      const res=await fetch(url,{...options,cache:'no-store',signal:controller.signal,headers:{Range:range}});
-      if (res.status!==206 || res.headers.get('Content-Range')!=='bytes '+start+'-'+(end-1)+'/'+pack.size) {
-        // Some older proxies return 200 for every range. Drop those streams
-        // and let the normal single request handle the whole file instead.
-        throw new Error(res.status===200?'whole':'network');
+      let savedThrough=offset;
+      async function save() {
+        checkpoint=Date.now();
+        savedThrough=offset;
+        // A subarray would clone the entire map into every cache entry.
+        await optionalCache('put',key,{hash:pack.hash,partial:offset<end,bytes:bytes.slice(start,offset)});
       }
-      const reader=res.body?.getReader();
-      if (!reader) throw new Error('whole');
-      let offset=start;
-      try {
-        for (;;) {
-          const {value,done}=await reader.read();
-          if (done) break;
-          if (offset+value.byteLength>end) throw new Error('network');
-          bytes.set(value,offset);
-          offset+=value.byteLength;
-          advance(value.byteLength);
+      while (offset<end && !failure) {
+        const from=offset, until=Math.min(end,from+windowSize), at=Date.now();
+        try {
+          await fetchSpan(url,options,requests,from,until,pack.size,attempts,async chunk=>{
+            bytes.set(chunk,offset);
+            offset+=chunk.byteLength;
+            advance(chunk.byteLength);
+            if (offset<until && Date.now()-checkpoint>=10000) await save();
+          });
+          if (Date.now()-at>15000) windowSize=small;
+          attempts=0;
+          if (offset===end || failure || Date.now()-checkpoint>=10000) await save();
+        } catch (err) {
+          if (!['short','timeout','transient'].includes(err.message)) throw err;
+          // Aborting an empty request must still persist earlier small spans
+          // completed since the last checkpoint.
+          if (offset>savedThrough && offset<end && err.message!=='short') await save();
+          if (failure) return;
+          if (offset===end || ++attempts>3) throw new Error(err.message==='timeout'?'timeout':'network');
+          windowSize=small;
+          waiting++;advance(0,true);
+          await new Promise(resolve=>setTimeout(resolve,1000*2**(attempts-1)));
+          waiting--;advance(0,true);
         }
-      } finally {reader.releaseLock();}
-      if (offset!==end) throw new Error('network');
-      // A subarray would clone the backing buffer of the entire map into
-      // IndexedDB for every single part.
-      await optionalCache('put',key,{hash:pack.hash,bytes:bytes.slice(start,end)});
+      }
     }
   }
-  try {
-    await Promise.all([lane(),lane(),lane()]);
-  } catch (e) {
-    controller.abort();
-    if (e.message==='whole') return null;
-    throw e;
-  }
+  // Each lane finishes saving its own prefix before the worker is terminated.
+  await Promise.all(Array.from({length:slow?1:2},()=>lane().catch(e=>{
+    failure??=e;
+    for (const controller of requests) controller.abort();
+  })));
+  if (failure?.message==='whole') return null;
+  if (failure) throw failure;
   if (!await verified(bytes,pack)) {
     await optionalCache('purge',segmentKeys(map,tier));
     return null;
@@ -150,12 +208,12 @@ async function download(map,pack,base,retry,detail=false,edge,tier) {
   const root=new URL(base,self.location.href);
   if (root.origin!==self.location.origin || !root.pathname.endsWith('/')) throw new Error('network');
   const route=detail==='actors'?'scene-actors/':detail?'scene-detail/':'scene-maps/';
-  // Prioritize the playable base, then visible equipment, then the HD background.
-  const priority=detail==='actors'?'auto':detail?'low':'high';
+  // An on-screen map outranks speculative rounds. Active seeks still go first.
+  const priority=detail?'auto':'high';
   const url=new URL(route+map+'/'+pack.hash,root);
   const total=pack.size;
   let received=0, next=0;
-  const progress=()=>postMessage({type:'download',source:'server',received,total});
+  const progress=(retrying=false)=>postMessage({type:'download',source:'server',received,total,retrying});
   progress();
   if(edge && !retry && globalThis.ViewerEdge) {
     const bytes=await ViewerEdge.scene(edge,route+map,pack,{priority,progress(n){received=n;progress();}});
@@ -166,7 +224,7 @@ async function download(map,pack,base,retry,detail=false,edge,tier) {
   const options={mode:'same-origin',credentials:'omit',referrerPolicy:'no-referrer',
     redirect:'error',cache:retry?'reload':'default',priority};
   if (detail===true && total>2*segmentSize && typeof AbortController!=='undefined') {
-    const parts=await segmentedMap(url,map,tier,pack,options,n=>{received=n;progress();});
+    const parts=await segmentedMap(url,map,tier,pack,options,(n,waiting)=>{received=n;progress(waiting);});
     if (parts) return parts;
     received=0;
     options.cache='reload';
@@ -277,16 +335,22 @@ async function preload(files) {
 // The base layer stays interactive while a separate instance of this worker
 // prepares detail. The GPU acknowledges each transfer before we decode more.
 let detailStream,remaining;
-async function startDetail({map,pack,base,tier,retry,edge}) {
+async function startDetail({map,pack,base,tier,retry,edge,fresh=retry}) {
   if (!globalThis.SceneDetail) importScripts('./scene-detail.js');
   if (!SceneMap.canonical(map) || !['hd','full'].includes(tier) || !/^[a-f0-9]{64}$/.test(pack.hash) ||
       !Number.isInteger(pack.size) || pack.size<256 || pack.size>SceneDetail.maxFile) throw new Error('detail');
   const key=detailKey(map,tier);
-  const saved=!retry && await optionalCache('get',key);
+  // A graphics retry can use the already verified download. Only an explicit
+  // cache reset needs a fresh copy, even when the previous write was slow.
+  const saved=!fresh && await optionalCache('get',key);
   const cached=saved?.hash===pack.hash && await verified(saved.bytes,pack);
   if (saved && !cached) await optionalCache('delete',key);
-  const bytes=cached?saved.bytes:await download(map,pack,base,retry,true,edge,tier);
-  if(!cached && !await verified(bytes,pack))throw new Error('detail');
+  const bytes=cached?saved.bytes:await download(map,pack,base,retry,true,edge,tier).catch(err=>{
+    if (err.name==='TimeoutError') throw new Error('timeout');
+    if (['TypeError','AbortError','NetworkError'].includes(err.name)) throw new Error('network');
+    throw err;
+  });
+  if(!cached && !await verified(bytes,pack))throw new Error('integrity');
   detailStream=SceneDetail.open(bytes,map);
   const {info,albedo,shade}=detailStream;
   remaining=info.blocks;

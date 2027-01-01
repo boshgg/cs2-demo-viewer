@@ -172,7 +172,7 @@
     // Prefetch one round at a time. Keep packets only in this tab, never
     // in a shared browser cache. Only the adjacent round is decoded ahead.
     const budget = 64 * 1024 * 1024;
-    let current = -1, target = -1, serial = 0, bytes = 0, running = false, stopped = false;
+    let current = -1, target = -1, serial = 0, bytes = 0, running = false, stopped = false, mapLoading = false;
     const indexAt = t => {
       for (let i = parts.length - 1; i > 0; --i) if (t >= parts[i].start) return i;
       return 0;
@@ -232,7 +232,7 @@
           if (!started || stopped || current !== here || target !== here) break;
           const i = (here+k)%parts.length;
           if (decoded.has(i)) continue;
-          if (k > 1 && (local || bytes >= budget || globalThis.navigator?.connection?.saveData)) break;
+          if (k > 1 && (local || mapLoading || bytes >= budget || globalThis.navigator?.connection?.saveData)) break;
           const blob = await request(i,true);
           if (k === 1 && current === here && target === here && !decoded.has(i)) await decode(i,blob);
         }
@@ -282,6 +282,14 @@
     }
     signal?.addEventListener('abort',stop,{once:true});
     return { total, get offset(){return parts[current]?.offset || 0;}, activate, stop,
+      // Keep the next round ready but leave the rest of the connection to
+      // the requested 3D map. A direct seek always bypasses this restriction.
+      setMapLoading(value) {
+        if (local || mapLoading===value) return;
+        mapLoading=value;
+        // The base map and the display model can hand off in the same turn.
+        if (!value && started) void Promise.resolve().then(prepare);
+      },
       pause(){started=false;serial++;target=current;cancelExcept(-1);},
       start(){ started = true;void prepare(); } };
   }

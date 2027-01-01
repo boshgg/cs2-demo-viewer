@@ -22,8 +22,11 @@
     const desktop=()=>root.ReplayHosted !== true;
     const packInfo=()=>desktop()?undefined:root.ReplayScenePacks?.[activeMap];
     const busy=()=>status==='reading'||status==='downloading'||status==='decoding';
-    const quality=root.SceneQuality?.create({workerURL,refresh(){dirty=true;draw();}});
+    const quality=root.SceneQuality?.create({workerURL,onLoading:prioritizeMap,refresh(){dirty=true;draw();}});
     const players=root.SceneActors?.stream(workerURL,()=>{dirty=true;draw();});
+    function prioritizeMap() {
+      state.data?.stream?.setMapLoading?.(!!(enabled && (busy() || quality?.loading)));
+    }
     function detail(force=false) {
       if (enabled && ready() && state.data && selectedMap()===activeMap)
         quality?.prepare(activeMap,source,renderer,force);
@@ -57,6 +60,7 @@
       }
     }
     function sync() {
+      prioritizeMap();
       document.body.classList.toggle('scene-mode',enabled);
       switches.forEach((button,i)=>{
         const chosen=Number(enabled)===i;

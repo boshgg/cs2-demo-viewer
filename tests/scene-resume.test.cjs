@@ -53,8 +53,98 @@ function machine(store,input=file,custom){
     }};
   vm.runInNewContext(worker,ctx);
   const read=()=>ctx.download(map,info(input),'/viewer/',false,true,undefined,tier);
+  // Skip the network retry delays, not the storage or idle watchdogs.
+  ctx.setTimeout=(f,ms)=>setTimeout(f,[1000,2000,4000].includes(ms)?0:ms);
   return {ctx,read,messages,calls};
 }
+
+function ranged(bytes,a,b,body=bytes.subarray(a,b+1)){
+  return new Response(body,{status:206,headers:{'Content-Range':'bytes '+a+'-'+b+'/'+bytes.length}});
+}
+
+test('a truncated 206 resumes at the first missing byte without dropping sibling downloads',async()=>{
+  const store=new Map(),ranges=[],cut=1973636,unstable=new Set([size,size*2]);
+  const h=machine(store,file,(a,b,opt)=>{
+    ranges.push([a,b]);
+    if(a===0)return ranged(file,a,b,file.subarray(0,cut));
+    if(unstable.delete(a)){
+      if(a===size)return new Response(null,{status:304});
+      throw new TypeError('connection reset');
+    }
+    assert.equal(opt.priority,'auto');
+    if(a===cut || a===size || a===size*2)assert.ok(b-a+1<=512*1024);
+    return ranged(file,a,b);
+  });
+  assert.ok(Buffer.from(await h.read()).equals(file));
+  assert.equal(ranges.filter(([a])=>a===0).length,1);
+  assert.ok(ranges.some(([a])=>a===cut));
+  const updates=h.messages.filter(m=>m.type==='download');
+  assert.ok(updates.some(m=>m.retrying));
+  assert.equal(updates.at(-1).received,file.length);
+  assert.ok(updates.every((m,i)=>!i||m.received>=updates[i-1].received));
+});
+
+test('a stalled stream is retried independently, even if another range is making progress',{timeout:3000},async()=>{
+  let aborted=0;
+  const h=machine(new Map(),file,(a,b,opt)=>{
+    if(a||aborted)return ranged(file,a,b);
+    return new Promise((_,reject)=>opt.signal.addEventListener('abort',()=>{
+      aborted++;reject(new DOMException('stalled','AbortError'));
+    }));
+  });
+  const schedule=h.ctx.setTimeout;
+  h.ctx.setTimeout=(fn,ms)=>schedule(fn,ms>=30000?20:ms);
+  assert.ok(Buffer.from(await h.read()).equals(file));
+  assert.equal(aborted,1);
+  assert.equal(h.calls.filter(i=>i===0).length,2);
+});
+
+test('retry budget is finite and a new worker continues a broken stream from its saved prefix',async()=>{
+  const store=new Map(),prefix=150000;
+  const first=machine(store,file,(a,b)=>{
+    if(a>=size)return ranged(file,a,b);
+    if(a)return new Response(null,{status:503});
+    let sent=false;
+    return ranged(file,a,b,new ReadableStream({pull(c){
+      if(sent)c.error(new TypeError('connection reset'));
+      else {c.enqueue(file.subarray(0,prefix));sent=true;}
+    }}));
+  });
+  await assert.rejects(first.read(),/network/);
+  assert.equal(first.calls.filter(i=>i<1).length,4);
+  assert.equal(store.get(key(0)).partial,true);
+  const resumed=machine(store);
+  assert.ok(Buffer.from(await resumed.read()).equals(file));
+  assert.ok(resumed.calls.includes(prefix/size));
+  assert.ok(!resumed.calls.includes(0));
+  assert.equal(store.get(key(0)).bytes.length,size);
+});
+
+test('when a sibling fails, a retry retains the last successful small range even before the next checkpoint',{timeout:3000},async()=>{
+  const store=new Map(),piece=256*1024;
+  let started,canceled=false;
+  const inFlight=new Promise(r=>{started=r;});
+  const first=machine(store,file,async(a,b,opt)=>{
+    if(a===0){
+      if(b<piece)await inFlight;
+      return new Response(null,{status:503});
+    }
+    if(a===size && b===2*size-1)throw new DOMException('disconnected','NetworkError');
+    if(a===size)return ranged(file,a,b);
+    assert.equal(a,size+piece);
+    started();
+    await new Promise((_,reject)=>opt.signal.addEventListener('abort',()=>{
+      canceled=true;reject(new DOMException('canceled','AbortError'));
+    }));
+  });
+  await assert.rejects(first.read(),/network/);
+  assert.ok(canceled);
+  assert.equal(store.get(key(1)).bytes.length,piece);
+  const resumed=machine(store);
+  assert.ok(Buffer.from(await resumed.read()).equals(file));
+  assert.ok(resumed.calls.includes(1+piece/size));
+  assert.ok(!resumed.calls.includes(1));
+});
 
 test('a new worker resumes completed parts and replaces old revisions and truncated parts',async()=>{
   const entries=new Map([[key(0),{hash:pack.hash,bytes:file.slice(0,size)}],
@@ -69,6 +159,38 @@ test('a new worker resumes completed parts and replaces old revisions and trunca
   assert.equal(resumed.calls.length,0);
   assert.equal(resumed.messages.at(-1).received,file.length);
 });
+
+test('Ancient full detail loads after a short 206, a cache revalidation and a connection reset',
+  {skip:!process.env.CS2_SCENE_DETAIL_DIR},async()=>{
+    const bytes=fs.readFileSync(path.join(process.env.CS2_SCENE_DETAIL_DIR,map+'.full.csh'));
+    const stats=info(bytes),store=new Map(),cut=1973636;
+    let stale=true,reset=true;
+    const {ctx,calls,messages}=machine(store,bytes,(a,b)=>{
+      if(a===0)return ranged(bytes,a,b,bytes.subarray(0,cut));
+      if(a===size && stale){stale=false;return new Response(null,{status:304});}
+      if(a===size*2 && reset){reset=false;throw new TypeError('connection reset');}
+      return ranged(bytes,a,b);
+    });
+    const req={detail:true,map,tier:'full',pack:stats,base:'/viewer/'};
+    await ctx.self.onmessage({data:req});
+    assert.equal(messages.at(-1).type,'surfaces');
+    const meta=messages.at(-1).info;
+    let indices=0;
+    for(let i=0;i<meta.blocks;i++){
+      await ctx.self.onmessage({data:{next:true}});
+      const block=messages.at(-1);
+      assert.equal(block.type,'block');
+      indices+=block.index.length;
+    }
+    assert.equal(indices,meta.ni);
+    assert.ok(!stale && !reset && calls.includes(cut/size));
+    assert.ok(!calls.includes('full'));
+    assert.deepEqual([...store.keys()],['detail:full:'+map]);
+    const offline=machine(store,bytes);
+    await offline.ctx.self.onmessage({data:req});
+    assert.equal(offline.messages.at(-1).type,'surfaces');
+    assert.equal(offline.calls.length,0);
+  });
 
 test('corrupt bytes are never decoded and a proxy without ranges falls back to one whole response', async()=>{
   const entries=new Map([[key(0),{hash:pack.hash,bytes:Buffer.alloc(size,9)}]]);

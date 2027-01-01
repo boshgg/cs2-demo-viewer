@@ -18,6 +18,30 @@ function response(obj){
 }
 const next=()=>new Promise(r=>setImmediate(r));
 
+test('during a 3D transfer only the next round is prefetched, seeks stay live and remaining rounds resume',async()=>{
+  const calls=[];
+  const fetch=async(url,opt)=>{
+    if (url.endsWith('/playback')) return response(match());
+    const i=Number(new URL(url,'https://test').searchParams.get('part'));
+    calls.push([i,opt.priority]);
+    return response(packet(i));
+  };
+  const data=await replay.open('a',{fetch});
+  data.stream.setMapLoading(true);
+  data.stream.start();await next();
+  assert.deepEqual(calls,[[0,'high'],[1,'low']]);
+  await data.stream.activate(43);await next();
+  assert.deepEqual(calls.at(-1),[2,'high']);
+  data.stream.stop();
+  calls.length=0;
+  const other=await replay.open('a',{fetch});
+  other.stream.setMapLoading(true);
+  other.stream.start();await next();
+  other.stream.setMapLoading(false);await next();
+  assert.deepEqual(calls,[[0,'high'],[1,'low'],[2,'low']]);
+  other.stream.stop();
+});
+
 test('online play gets only the index and requested round before rendering, with full precision and no original DEM',async()=>{
   const calls=[], progress=[];
   const fetch=async(url,opt)=>{

@@ -89,11 +89,13 @@ test('worker validates same-origin digests and asks for acknowledgment before mo
   assert.ok(first.bitmaps.every(b=>b instanceof Blob));
   assert.equal(requests[0][0],'https://site.test/viewer/scene-detail/'+map+'/'+pack.hash);
   assert.equal(requests[0][1].credentials,'omit');
-  assert.equal(requests[0][1].priority,'low');
+  assert.equal(requests[0][1].priority,'auto');
   await context.self.onmessage({data:{next:true}});
   assert.equal(messages.at(-1).remaining,0);
   await call();
   assert.equal(requests.length,1);
+  await call({retry:true,fresh:false});
+  assert.equal(requests.length,1,'renderer retries reuse a verified download');
   assert.equal((await call({pack:{...pack,hash:'a'.repeat(64)}})).type,'error');
   assert.equal((await call({retry:true})).type,'surfaces');
   assert.equal(requests.at(-1)[1].cache,'reload');
@@ -118,11 +120,46 @@ function ui(compact=false){
       terminate(){this.stopped=true;}
     }};
   vm.runInNewContext(script('scene-quality.js'),env);
-  const manager=env.SceneQuality.create({workerURL:'worker',refresh(){events.push('redraw');}});
+  const transfers=[];
+  const manager=env.SceneQuality.create({workerURL:'worker',refresh(){events.push('redraw');},
+    onLoading(){transfers.push(manager.loading);}});
   const change=v=>{const e=el('scene-tier');e.value=v;e.change();};
-  return {el,events,workers,manager,gpu,change,prefs};
+  return {el,events,workers,manager,gpu,change,prefs,transfers};
 }
 const surfaces=()=>({type:'surfaces',info:{blocks:2},bitmaps:[{},{}]});
+test('download retries leave the selected tier active and release round prefetch on success or failure',async()=>{
+  const {manager,gpu,workers,change,el,transfers}=ui(true);
+  manager.prepare(map,'server',gpu);
+  change('full');
+  const w=workers.at(-1), status=el('scene-tier-state');
+  assert.equal(w.req.tier,'full');
+  assert.equal(w.req.fresh,false);
+  await w.send({type:'download',received:60,total:300,retrying:true});
+  assert.match(status.textContent,/正在自动续传/);
+  assert.doesNotMatch(status.textContent,/%/);
+  assert.match(el('scene-tier-badge').textContent,/16%/);
+  assert.equal(el('scene-tier-retry').hidden,true);
+  assert.deepEqual(transfers,[true]);
+  await w.send({type:'error',code:'network'});
+  assert.match(status.textContent,/下载中断/);
+  assert.equal(el('scene-tier-retry').hidden,false);
+  el('scene-tier-retry').click();
+  const resumed=workers.at(-1);
+  assert.equal(resumed.req.tier,'full');
+  assert.equal(resumed.req.fresh,false);
+  await resumed.send({type:'progress'});
+  assert.match(status.textContent,/正在准备纹理/);
+  await resumed.send(surfaces());
+  await resumed.send({type:'block',remaining:1});
+  await resumed.send({type:'block',remaining:0});
+  assert.match(status.textContent,/正在使用完整模型/);
+  assert.deepEqual(transfers,[true,false,true,false]);
+  change('hd');
+  gpu.detail=()=>({begin(){throw Error('gpu');},abort(){}});
+  await workers.at(-1).send(surfaces());
+  assert.match(status.textContent,/显卡/);
+  assert.equal(manager.loading,false);
+});
 test('manual files are preserved, device default can be overridden, canceled loads never swap the live scene',async()=>{
   const {manager,gpu,workers,change,events,el,prefs}=ui(true);
   for(const source of ['file','cached'])manager.prepare(map,source,gpu);

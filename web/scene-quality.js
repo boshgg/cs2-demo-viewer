@@ -23,28 +23,51 @@
     } finally { URL.revokeObjectURL(url); }
   }
 
-  function create({workerURL,refresh}) {
+  function create({workerURL,refresh,onLoading}) {
     const $=id=>document.getElementById(id);
     const container=$('scene-quality'), control=$('scene-tier'), line=$('scene-tier-state');
     const retry=$('scene-tier-retry'), badge=$('scene-tier-badge'), manage=$('scene-manage');
     let map,renderer,packs,worker,layer,timer,blocks,failed=false,compact=false;
     let active='base',pref='auto',progress=0,deviceLost=false;
+    let received=0, retrying=false, stage='', loading=false;
     try {
       const setting=root.localStorage.getItem(preference);
       if (tiers.includes(setting)) pref=setting;
     } catch { /* Browsing without persistent storage is supported. */ }
     control.value=pref;
     const desired=()=>choose(pref,packs,compact);
+    function notifyLoading(pending) {
+      if (pending===loading) return;
+      loading=pending;
+      onLoading?.();
+    }
+    function reason(code) {
+      switch(code){
+        case 'network':return '下载中断，点重试继续';
+        case 'timeout':return '连接超时，点重试继续';
+        case 'integrity':return '文件校验失败，请重试';
+        case 'detail':return '模型数据无法解析';
+        case 'texture':return '纹理解码失败，可尝试其他精度';
+        case 'gpu':return '显卡未能载入模型，可尝试其他精度';
+        default:return '加载程序异常，请刷新页面';
+      }
+    }
     function show() {
       const pending=!!worker, next=desired();
+      notifyLoading(pending);
       retry.hidden=!failed;
       badge.hidden=!pending && !failed && active!=='base';
       badge.textContent=failed?'加载失败 · 重试':pending?name(next)+' '+progress+'%':name(active);
       manage.classList.toggle('scene-pending',pending);
       manage.style.setProperty('--detail',progress+'%');
-      const size=next==='base'?'':' · '+(packs[next].size/1e6).toFixed(1)+' MB';
-      if (failed) line.textContent=name(next)+'暂时无法载入，正在使用'+name(active);
-      else if (pending) line.textContent=name(next)+size+' · '+progress+'% · 当前预览 · '+name(active);
+      const bytes=stage==='download' && (pending || failed)?(received/1e6).toFixed(1)+' / ':'';
+      const size=next==='base'?'':' · '+bytes+(packs[next].size/1e6).toFixed(1)+' MB';
+      if (failed) line.textContent=name(next)+size+' · '+reason(failed)+' · 正在使用'+name(active);
+      else if (pending) {
+        const state=retrying?'正在自动续传':stage==='download'?'正在下载':stage==='texture'?'正在准备纹理':'正在组装场景';
+        const percent=stage==='download'?'':' '+progress+'%';
+        line.textContent=name(next)+size+' · '+state+percent+' · 当前预览 · '+name(active);
+      }
       else line.textContent='正在使用'+name(active)+size;
     }
     function stop(){
@@ -57,18 +80,19 @@
     function reset(lost=false) {
       if (lost && (worker || active!=='base')) deviceLost=true;
       stop();
+      notifyLoading(false);
       container.hidden=badge.hidden=true;
       manage.classList.remove('scene-pending');
       map=renderer=packs=null;
       active='base';
       failed=false;
     }
-    function failure() {
+    function failure(code='worker') {
       stop();
-      failed=true;
+      failed=code;
       show();
     }
-    function activate(retry=false) {
+    function activate(retry=false,fresh=false) {
       const tier=desired();
       stop();
       failed=false;
@@ -80,13 +104,13 @@
         return;
       }
       if (retry) deviceLost=false;
-      if (deviceLost) {failure();return;}
-      blocks=0;progress=0;
+      if (deviceLost) {failure('gpu');return;}
+      blocks=progress=received=0;retrying=false;stage='download';
       try {
         const job=worker=new Worker(workerURL);
         function watch(){
           clearTimeout(timer);
-          timer=setTimeout(()=>{if (worker===job) failure();},90000);
+          timer=setTimeout(()=>{if (worker===job) failure(stage==='download'?'timeout':stage);},90000);
         }
         watch();
         show();
@@ -98,14 +122,18 @@
           try {
             switch (data.type) {
               case 'download':
+                received=data.received;
+                retrying=!!data.retrying;
                 progress=Math.min(79,Math.floor(80*data.received/data.total));
                 break;
               case 'progress':
-                progress=80;
+                progress=80;stage='texture';retrying=false;
                 break;
               case 'surfaces': {
+                stage='texture';
                 const images=await Promise.all(data.bitmaps.map(toImage));
                 if (job!==worker) {release();return;}
+                stage='gpu';
                 // Do not require two high-resolution scenes to fit in VRAM.
                 if (active!=='base') {renderer.clearDetail();active='base';refresh();}
                 layer=renderer.detail();
@@ -127,15 +155,15 @@
                   return;
                 }
                 break;
-              default: failure();return;
+              default: failure(data.code);return;
             }
             show();
           } catch {
             release();
-            if (job===worker) failure();
+            if (job===worker) failure(stage);
           }
         };
-        job.postMessage({detail:true,map,tier,pack:packs[tier],base:root.ReplayServiceBase,retry,edge:root.ReplayEdge?.origin});
+        job.postMessage({detail:true,map,tier,pack:packs[tier],base:root.ReplayServiceBase,retry,fresh,edge:root.ReplayEdge?.origin});
       } catch { failure(); }
     }
     function prepare(id,source,gpu,force=false) {
@@ -157,16 +185,17 @@
       if (!packs[pref] && pref!=='base') control.value='auto';
       else control.value=pref;
       container.hidden=false;
-      activate(force);
+      activate(force,force);
     }
     control.addEventListener('change',()=>{
       if (!renderer || !tiers.includes(control.value)) return;
       pref=control.value;
       try { root.localStorage.setItem(preference,pref); } catch {}
-      activate(true);
+      deviceLost=false;
+      activate();
     });
     retry.addEventListener('click',()=>{if (renderer) activate(true);});
-    return {prepare,reset};
+    return {prepare,reset,get loading(){return loading;}};
   }
   root.SceneQuality={create,choose,toImage};
 })(globalThis);
