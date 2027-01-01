@@ -24,9 +24,9 @@
     const busy=()=>status==='reading'||status==='downloading'||status==='decoding';
     const quality=root.SceneQuality?.create({workerURL,refresh(){dirty=true;draw();}});
     const players=root.SceneActors?.stream(workerURL,()=>{dirty=true;draw();});
-    function detail() {
+    function detail(force=false) {
       if (enabled && ready() && state.data && selectedMap()===activeMap)
-        quality?.prepare(activeMap,source,renderer);
+        quality?.prepare(activeMap,source,renderer,force);
     }
 
     function notify(value) {
@@ -51,6 +51,7 @@
         case 'ready':
           if (source==='server') return '地图来源 · 服务器';
           if (source==='server-cache') return '地图来源 · 已缓存的在线地图';
+          if (source==='legacy-cache') return '旧版缓存仅用于碰撞检测，画面使用所选精度。';
           return source==='steam'?'地图来源 · 本机 Steam':source==='cached'?'地图来源 · 此浏览器的缓存':'本次可用，浏览器未保存地图缓存。';
         default:return '无法解析地图。请使用匹配的原始 CS2 单文件 VPK。';
       }
@@ -80,11 +81,14 @@
       $('scene-browse').hidden=busy() || ['webgl','lost','gpu'].includes(status);
       $('scene-browse').textContent=online && ready()?'选用其他地图版本':'选择地图文件';
       $('scene-browse').classList.toggle('scene-primary',!ready() && $('scene-retry').hidden);
-      $('scene-guide').hidden=$('scene-browse').hidden || online || !$('scene-retry').hidden ||
+      $('scene-guide').hidden=$('scene-browse').hidden || online || source==='legacy-cache' || !$('scene-retry').hidden ||
         (source==='steam' && !!root.ReplaySceneDetail?.[activeMap]);
       $('scene-online').hidden=!(online && ready());
-      $('scene-forget').hidden=source!=='cached' || busy();
-      $('scene-forget').textContent=packInfo()?'清除本机版本并使用在线地图':'清除此地图缓存';
+      const hasDetails=!!root.ReplaySceneDetail?.[activeMap];
+      const canRefresh=online || (hasDetails && (source==='steam' || source==='legacy-cache'));
+      $('scene-forget').hidden=!ready() || (!canRefresh && source!=='cached');
+      $('scene-forget').textContent=canRefresh?'清除缓存并重载模型':
+        packInfo()?'清除本机版本并使用在线地图':'清除此地图缓存';
       $('scene-usage').hidden=!ready();
       $('scene-coverage').hidden=!ready();
       $('scene-map').textContent=state.map?.displayName || activeMap;
@@ -175,7 +179,7 @@
       renderer.render(s,cam,camera.mode,xray);
       hud.draw(s,cam,camera.mode,xray,width,height,scale);
     }
-    function initialize() {
+    function initialize(force=false) {
       try {
         if (!renderer) renderer=root.SceneRenderer.create(canvas);
         resize();
@@ -184,7 +188,7 @@
         status='ready';
         sync();
         draw(true);
-        detail();
+        detail(force);
       } catch (e) {
         if (e.message?.startsWith('shader ')) console.warn(e.message);
         players?.reset();
@@ -204,8 +208,9 @@
       const oldSource=source;
       function failure(code) {
         stopWorker();
-        if (mesh && renderer && !remove) {
+        if (mesh && renderer) {
           source=oldSource; status='ready'; managing=true;
+          detail();
           notify(code==='mismatch'?'所选文件与当前比赛地图不匹配。':'读取失败，已保留原地图。');
         } else status=code;
         sync();
@@ -235,10 +240,10 @@
           stopWorker();
           mesh=data.world;
           sampleGround=new WeakMap();
-          initialize();
+          initialize(!!remove);
         };
         task.onerror=()=>{if (worker===task) failure('format');};
-        task.postMessage({map:activeMap,hosted:!desktop(),file,remove,retry,
+        task.postMessage({map:activeMap,hosted:!desktop(),file,remove,retry,detailAvailable:!!root.ReplaySceneDetail?.[activeMap],
           pack:packInfo(),base:root.ReplayServiceBase,edge:root.ReplayEdge?.origin});
       } catch { failure('format'); }
     }
@@ -386,9 +391,10 @@
     $('scene-retry').addEventListener('click',()=>load(null,false,true));
     $('scene-files').addEventListener('change',e=>{importMaps(e.target.files);e.target.value='';});
     $('scene-forget').addEventListener('click',()=>{
-      quality?.reset();
-      renderer?.clear();mesh=null;
-      load(null,true);
+      if (!ready()) return;
+      // Keep the current GPU scene until the replacement actually arrives.
+      const clearLocal=source==='cached' || (source==='legacy-cache' && packInfo());
+      load(null,clearLocal?true:'models',true);
     });
     // Reuse the existing staged single-demo reparse. No library-wide migration
     // on launch, and the old recording remains usable until the new one commits.

@@ -158,6 +158,20 @@ test('manual files are preserved, device default can be overridden, canceled loa
   manager.reset();
   assert.ok(el('scene-quality').hidden);
 });
+test('an unversioned VPK cache no longer prevents the selected display model from loading',async()=>{
+  const {manager,gpu,workers,el,change}=ui(true);
+  manager.prepare(map,'legacy-cache',gpu);
+  assert.equal(workers[0].req.tier,'hd');
+  assert.match(el('scene-tier-state').textContent,/当前预览 · 轻量模型/);
+  change('base');
+  assert.equal(el('scene-tier-badge').textContent,'轻量模型');
+  manager.reset();
+  manager.prepare(map,'server',gpu,true);
+  assert.equal(workers[1].req.retry,true);
+  assert.equal(workers[1].req.tier,'hd');
+  assert.equal(el('scene-tier').value,'auto');
+});
+
 test('GPU loss after a detail load leaves the restored base playable until an explicit retry',async()=>{
   const {manager,gpu,workers,el}=ui();
   manager.prepare(map,'steam',gpu);

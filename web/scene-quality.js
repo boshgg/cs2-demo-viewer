@@ -38,13 +38,13 @@
     function show() {
       const pending=!!worker, next=desired();
       retry.hidden=!failed;
-      badge.hidden=!pending && !failed;
-      badge.textContent=failed?'重试':name(next)+' '+progress+'%';
+      badge.hidden=!pending && !failed && active!=='base';
+      badge.textContent=failed?'加载失败 · 重试':pending?name(next)+' '+progress+'%':name(active);
       manage.classList.toggle('scene-pending',pending);
       manage.style.setProperty('--detail',progress+'%');
       const size=next==='base'?'':' · '+(packs[next].size/1e6).toFixed(1)+' MB';
       if (failed) line.textContent=name(next)+'暂时无法载入，正在使用'+name(active);
-      else if (pending) line.textContent=name(next)+size+' · '+progress+'% · 载入时可继续观看';
+      else if (pending) line.textContent=name(next)+size+' · '+progress+'% · 当前预览 · '+name(active);
       else line.textContent='正在使用'+name(active)+size;
     }
     function stop(){
@@ -138,13 +138,17 @@
         job.postMessage({detail:true,map,tier,pack:packs[tier],base:root.ReplayServiceBase,retry,edge:root.ReplayEdge?.origin});
       } catch { failure(); }
     }
-    function prepare(id,source,gpu) {
-      if (!['server','server-cache','steam'].includes(source) || !root.ReplaySceneDetail?.[id]) return;
+    function prepare(id,source,gpu,force=false) {
+      if (!['server','server-cache','steam','legacy-cache'].includes(source) || !root.ReplaySceneDetail?.[id]) return;
       if (renderer===gpu && map===id) return;
       reset();
       renderer=gpu;
       map=id;
       packs=root.ReplaySceneDetail[id];
+      if (force && pref==='base') {
+        pref='auto';
+        try { root.localStorage.setItem(preference,pref); } catch {}
+      }
       compact=root.matchMedia?.('(pointer:coarse), (max-width: 920px)').matches ||
               root.navigator?.deviceMemory<=4 || root.navigator?.connection?.saveData;
       for(const option of control.options) {
@@ -153,7 +157,7 @@
       if (!packs[pref] && pref!=='base') control.value='auto';
       else control.value=pref;
       container.hidden=false;
-      activate();
+      activate(force);
     }
     control.addEventListener('change',()=>{
       if (!renderer || !tiers.includes(control.value)) return;

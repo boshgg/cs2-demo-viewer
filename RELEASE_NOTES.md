@@ -1,3 +1,9 @@
+## v5.7.1 · 修复已看过的地图停在轻量预览
+
+- 旧版 VPK 碰撞缓存不再阻止 Ancient 等地图加载高清或完整模型。新选的本机地图版本仍按手动选择显示。
+- 大型模型按段保存。下载中断后可接着加载，完整校验通过才显示。地图菜单支持单独清除当前模型缓存并重载，保留回合和进度。
+- Old collision caches no longer block detailed maps. Large map downloads resume from verified file revisions. Clear and reload a single map without removing demos or changing replay time.
+
 ## v5.7.0 · 网页加载与区域缓存
 
 - 回放、地图、数据与 AI 分析按页面和语言合并程序文件。回放页的脚本请求从 35 个减少到 3 个，内容不变时直接复用缓存。

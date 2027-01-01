@@ -17,7 +17,19 @@ function cache(op, map, value) {
       try {
         const tx = db.transaction('maps', op === 'get' ? 'readonly' : 'readwrite');
         const store = tx.objectStore('maps');
-        const query = op === 'get' ? store.get(map) : op === 'put' ? store.put(value, map) : store.delete(map);
+        // A group of exact keys is removed atomically, in this map store only.
+        let query;
+        if (op==='get') query=store.get(map);
+        else if (op==='put') {
+          const detail=/^detail:(hd|full):([a-z0-9_]+)$/.exec(map);
+          // Commit the completed pack and retire its temporary ranges in one
+          // transaction. A quota error leaves the resumable copy usable.
+          if (detail) for (const key of segmentKeys(detail[2],detail[1])) store.delete(key);
+          query=store.put(value,map);
+        }
+        else if (op==='purge') {
+          for (const key of map) query=store.delete(key);
+        } else query=store.delete(map);
         tx.oncomplete = () => resolve(query.result);
         tx.onabort = () => reject(new Error('storage'));
       } catch (e) { reject(e); }
@@ -43,7 +55,8 @@ async function optionalCache(...args) {
   let timer;
   try {
     return await Promise.race([cache(...args),new Promise(resolve=>{
-      timer=setTimeout(()=>{slowStorage=true;resolve();},650);
+      const largeWrite=args[0]==='put' && args[2]?.bytes?.byteLength>4*1024*1024;
+      timer=setTimeout(()=>{slowStorage=true;resolve();},largeWrite?3500:650);
     })]);
   } catch { return; }
   finally { clearTimeout(timer); }
@@ -55,7 +68,85 @@ async function verified(bytes,pack) {
   return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')===pack.hash;
 }
 
-async function download(map,pack,base,retry,detail=false,edge) {
+const segmentSize=2*1024*1024;
+const detailKey=(map,tier)=>'detail:'+tier+':'+map;
+const partKey=(map,tier,i)=>'part:'+map+':'+tier+':'+i;
+// Bound each map's temporary storage, including after a model revision.
+function segmentKeys(map,tier) {
+  return Array.from({length:40},(_,i)=>partKey(map,tier,i));
+}
+function mapKeys(map,includeLocal) {
+  return [...(includeLocal?[map]:[]),'hosted:'+map,
+    ...['hd','full'].flatMap(tier=>[detailKey(map,tier),...segmentKeys(map,tier)])];
+}
+
+// Persist only complete ranges. A page reload, a map change or an interrupted
+// connection can reuse them. A complete SHA-256 check precedes any decoding.
+async function segmentedMap(url,map,tier,pack,options,onProgress) {
+  const bytes=new Uint8Array(pack.size);
+  const count=Math.ceil(pack.size/segmentSize);
+  let next=0, received=0, last=0, lastAt=Date.now();
+  const controller=new AbortController();
+  function advance(n) {
+    received+=n;
+    if (received-last>=256*1024 || received===pack.size || Date.now()-lastAt>=3000) {
+      lastAt=Date.now();
+      last=received;
+      onProgress(received);
+    }
+  }
+  async function lane() {
+    while (next<count && !controller.signal.aborted) {
+      const i=next++, start=i*segmentSize, end=Math.min(start+segmentSize,pack.size);
+      const key=partKey(map,tier,i);
+      const saved=await optionalCache('get',key);
+      if (saved?.hash===pack.hash && saved.bytes instanceof Uint8Array && saved.bytes.length===end-start) {
+        bytes.set(saved.bytes,start);
+        advance(end-start);
+        continue;
+      }
+      if (controller.signal.aborted) return;
+      const range='bytes='+start+'-'+(end-1);
+      const res=await fetch(url,{...options,cache:'no-store',signal:controller.signal,headers:{Range:range}});
+      if (res.status!==206 || res.headers.get('Content-Range')!=='bytes '+start+'-'+(end-1)+'/'+pack.size) {
+        // Some older proxies return 200 for every range. Drop those streams
+        // and let the normal single request handle the whole file instead.
+        throw new Error(res.status===200?'whole':'network');
+      }
+      const reader=res.body?.getReader();
+      if (!reader) throw new Error('whole');
+      let offset=start;
+      try {
+        for (;;) {
+          const {value,done}=await reader.read();
+          if (done) break;
+          if (offset+value.byteLength>end) throw new Error('network');
+          bytes.set(value,offset);
+          offset+=value.byteLength;
+          advance(value.byteLength);
+        }
+      } finally {reader.releaseLock();}
+      if (offset!==end) throw new Error('network');
+      // A subarray would clone the backing buffer of the entire map into
+      // IndexedDB for every single part.
+      await optionalCache('put',key,{hash:pack.hash,bytes:bytes.slice(start,end)});
+    }
+  }
+  try {
+    await Promise.all([lane(),lane(),lane()]);
+  } catch (e) {
+    controller.abort();
+    if (e.message==='whole') return null;
+    throw e;
+  }
+  if (!await verified(bytes,pack)) {
+    await optionalCache('purge',segmentKeys(map,tier));
+    return null;
+  }
+  return bytes;
+}
+
+async function download(map,pack,base,retry,detail=false,edge,tier) {
   const root=new URL(base,self.location.href);
   if (root.origin!==self.location.origin || !root.pathname.endsWith('/')) throw new Error('network');
   const route=detail==='actors'?'scene-actors/':detail?'scene-detail/':'scene-maps/';
@@ -72,8 +163,16 @@ async function download(map,pack,base,retry,detail=false,edge) {
     received=0;
     progress();
   }
-  const response=await fetch(url,{mode:'same-origin',credentials:'omit',referrerPolicy:'no-referrer',
-    redirect:'error',cache:retry?'reload':'default',priority});
+  const options={mode:'same-origin',credentials:'omit',referrerPolicy:'no-referrer',
+    redirect:'error',cache:retry?'reload':'default',priority};
+  if (detail===true && total>2*segmentSize && typeof AbortController!=='undefined') {
+    const parts=await segmentedMap(url,map,tier,pack,options,n=>{received=n;progress();});
+    if (parts) return parts;
+    received=0;
+    options.cache='reload';
+    progress();
+  }
+  const response=await fetch(url,options);
   if (!response.ok) throw new Error('network');
   const reader=response.body?.getReader();
   if (!reader) {
@@ -99,6 +198,7 @@ async function hostedWorld(map,pack,base,retry,edge) {
   const key='hosted:'+map;
   const saved=!retry && await optionalCache('get',key);
   const cached=saved?.hash===pack.hash && await verified(saved.bytes,pack);
+  if (saved && !cached) await optionalCache('delete',key);
   const bytes=cached?saved.bytes:await download(map,pack,base,retry,false,edge);
   if (!cached && !await verified(bytes,pack)) throw new Error('pack');
   const source=cached?'server-cache':'server';
@@ -108,17 +208,25 @@ async function hostedWorld(map,pack,base,retry,edge) {
   return {source,world};
 }
 
-async function prepare({ map, hosted, file, remove, pack, base, retry, edge }) {
+async function prepare({ map, hosted, file, remove, pack, base, retry, edge, detailAvailable }) {
   if (!SceneMap.canonical(map)) throw new Error('mismatch');
-  if (remove) await cache('delete', map);
+  if (remove) {
+    // Discard derived geometry and resumable downloads for this map only.
+    // Explicitly selected local files are removed only by the local reset.
+    await optionalCache('purge',mapKeys(map,remove!=='models'));
+    retry=true;
+  }
   let bytes, source, world;
   if (file) {
     bytes = await SceneMap.readMap(file, map);
     source = 'file';
   } else {
-    // Explicitly selected versions, e.g. an older map, take precedence.
-    bytes = hosted && pack ? await optionalCache('get',map) : await cache('get', map).catch(() => null);
-    source = 'cached';
+    const saved=(!remove || (remove==='models' && !pack && hosted)) && await optionalCache('get',map);
+    // Older viewers stored only the raw collision section. It can still
+    // ground the camera, but must not suppress a published detail layer.
+    // Explicit VPK selections made with this version remain overrides.
+    bytes=saved?.manual ? saved.bytes : saved;
+    source=bytes && !saved?.manual && detailAvailable?'legacy-cache':'cached';
     if (!bytes && !hosted) {
       bytes = await desktopMap(map);
       source = 'steam';
@@ -127,7 +235,13 @@ async function prepare({ map, hosted, file, remove, pack, base, retry, edge }) {
   if (bytes) {
     postMessage({ type:'progress', source });
     try { world = SceneGeometry.prepare(SceneMap.decode(bytes, fzstd)); }
-    catch (err) { if (file || !hosted || !pack) throw err; }
+    catch (err) {
+      if (file || source==='steam') throw err;
+      if (!hosted) {
+        source='steam';
+        world=SceneGeometry.prepare(SceneMap.decode(await desktopMap(map),fzstd));
+      } else if (!pack) throw err;
+    }
   }
   if (!world) {
     if (!hosted || !pack) throw new Error('missing');
@@ -137,7 +251,7 @@ async function prepare({ map, hosted, file, remove, pack, base, retry, edge }) {
   if (file) {
     // Store only the compressed section, and only after a successful decode.
     // Storage denial must not prevent use for the current session.
-    try { await cache('put', map, bytes); source = 'cached'; } catch { /* private session */ }
+    try { await cache('put', map, {manual:true,bytes}); source = 'cached'; } catch { /* private session */ }
   }
   postMessage({ type:'ready', source, world },
     [world.positions.buffer, world.indices.buffer, world.surfaces.buffer]);
@@ -152,7 +266,7 @@ async function preload(files) {
     try {
       const bytes = await SceneMap.readMap(file, map);
       SceneGeometry.prepare(SceneMap.decode(bytes, fzstd));
-      await cache('put', map, bytes);
+      await cache('put', map, {manual:true,bytes});
       ++saved;
     } catch { /* count individually, preserve all previously usable entries */ }
     postMessage({ type:'saved', saved, map });
@@ -167,16 +281,21 @@ async function startDetail({map,pack,base,tier,retry,edge}) {
   if (!globalThis.SceneDetail) importScripts('./scene-detail.js');
   if (!SceneMap.canonical(map) || !['hd','full'].includes(tier) || !/^[a-f0-9]{64}$/.test(pack.hash) ||
       !Number.isInteger(pack.size) || pack.size<256 || pack.size>SceneDetail.maxFile) throw new Error('detail');
-  const key='detail:'+tier+':'+map;
+  const key=detailKey(map,tier);
   const saved=!retry && await optionalCache('get',key);
   const cached=saved?.hash===pack.hash && await verified(saved.bytes,pack);
-  const bytes=cached?saved.bytes:await download(map,pack,base,retry,true,edge);
+  if (saved && !cached) await optionalCache('delete',key);
+  const bytes=cached?saved.bytes:await download(map,pack,base,retry,true,edge,tier);
   if(!cached && !await verified(bytes,pack))throw new Error('detail');
   detailStream=SceneDetail.open(bytes,map);
   const {info,albedo,shade}=detailStream;
   remaining=info.blocks;
   postMessage({type:'progress',cached});
-  if(!cached) void optionalCache('put',key,{hash:pack.hash,bytes});
+  if(!cached) {
+    // Finish the write before transferring the final block. On slower
+    // devices the UI can otherwise terminate the worker during the write.
+    await optionalCache('put',key,{hash:pack.hash,bytes});
+  }
   const bitmaps=[];
   for(const channel of [albedo,shade]){
     const blob=new Blob([channel],{type:'image/webp'});

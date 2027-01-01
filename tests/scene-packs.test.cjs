@@ -54,7 +54,10 @@ function harness({store,respond,location=origin+'/viewer/en/scene-worker.js',ove
   vm.runInContext(worker,env);
   if (store) {
     env.indexedDB={};
-    env.cache=async (op,key,value)=>op==='get'?store.get(key):op==='delete'?store.delete(key):store.set(key,value);
+    env.cache=async (op,key,value)=>{
+      if (op==='purge') return key.forEach(k=>store.delete(k));
+      return op==='get'?store.get(key):op==='delete'?store.delete(key):store.set(key,value);
+    };
   }
   async function prepare(options) {
     messages.length=0;
@@ -159,6 +162,30 @@ test('manual overrides keep priority, never upload and can be removed to restore
   assert.equal(h.requests.length,1);
 });
 
+test('old collision-only imports can acquire detail, newly selected VPKs stay explicit overrides',async()=>{
+  const store=new Map([[map,file]]);
+  const h=harness({store,overrides:{
+    SceneMap:{...SceneMap,decode,readMap:async()=>file},SceneGeometry:{...SceneGeometry,prepare:m=>m}
+  }});
+  assert.equal((await h.prepare({detailAvailable:true})).source,'legacy-cache');
+  assert.equal((await h.prepare({detailAvailable:true,file:{name:map+'.vpk'}})).source,'cached');
+  assert.equal((await h.prepare({detailAvailable:true})).source,'cached');
+  assert.equal(h.requests.length,0);
+});
+
+test('model refresh evicts only the active map and requests a fresh copy even with a matching digest',async()=>{
+  const keys=['detail:hd:','detail:full:','hosted:'];
+  const untouched=[map,'actor:core',...keys.map(p=>p+'de_nuke'),'part:de_nuke:hd:0','user-data'];
+  const remove=[...keys.map(p=>p+map),'part:'+map+':hd:0','part:'+map+':full:39'];
+  const store=new Map([...untouched,...remove].map(key=>[key,file]));
+  const h=harness({store});
+  assert.equal((await h.prepare({remove:'models'})).source,'server');
+  for (const k of untouched) assert.equal(store.get(k),file,k);
+  for (const k of remove) assert.notEqual(store.get(k),file,k);
+  assert.equal(h.requests[0].options.cache,'reload');
+  assert.equal(store.get('hosted:'+map).hash,query.pack.hash);
+});
+
 function sceneUI(view='2d') {
   const workers=[],elements=new Map(),state={data:null};
   const element=id=>{
@@ -225,6 +252,28 @@ test('2D skips map requests, 3D requests only that map, a late result cannot rep
   element('view-2d').click();
   element('view-3d').click();
   assert.equal(workers.length,3);
+});
+
+test('refreshing the map keeps the replay at the selected time and survives a network failure',()=>{
+  const {state,scene,workers,element}=sceneUI('3d');
+  state.data={map,id:'test'};
+  state.t=37;
+  scene.prepare();
+  workers[0].send({type:'ready',source:'server-cache',world:{}});
+  element('scene-manage').click();
+  const clear=element('scene-forget');
+  assert.equal(clear.hidden,false);
+  assert.match(clear.textContent,/重载模型/);
+  clear.click();
+  assert.equal(workers[1].request.remove,'models');
+  assert.equal(workers[1].request.retry,true);
+  workers[1].send({type:'error',code:'network'});
+  assert.equal(element('scene-close').hidden,false);
+  element('scene-close').click();
+  assert.equal(scene.blocked,false);
+  assert.equal(state.t,37);
+  assert.equal(state.data.id,'test');
+  assert.match(element('scene-notice').textContent,/保留原地图/);
 });
 
 test('3D direct links prime exactly one worker and keep the active match until a new one is ready',()=>{
