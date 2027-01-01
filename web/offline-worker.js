@@ -3,11 +3,12 @@
 let parser;
 let busy = false;
 
-async function loadParser() {
+async function loadParser(edge) {
   if (typeof self.parseBrowserDemo === 'function') return self.parseBrowserDemo;
   importScripts(new URL('offline-go.js', self.location.href).href);
   const go = new Go();
-  const response = await fetch(new URL('offline-parser.wasm', self.location.href));
+  const response = (edge && !self.navigator?.serviceWorker?.controller && await self.ViewerEdge?.asset(edge,'offline-parser.wasm','high')) ||
+    await fetch(new URL('offline-parser.wasm', self.location.href));
   if (!response.ok) throw new Error('无法载入离线解析器，请重新打开 Viewer 后重试。');
   const source = response.headers.get('content-type')?.split(';')[0] === 'application/wasm' && WebAssembly.instantiateStreaming
     ? await WebAssembly.instantiateStreaming(response, go.importObject)
@@ -46,7 +47,7 @@ self.onmessage = async ({ data }) => {
     const archive = /\.zip$/i.test(file.name || name);
     if (type === 'list' && !archive) throw new Error('请选择含有 Demo 的 ZIP 文件。');
     if (['parse','evidence','derive','tactics'].includes(type) && (typeof id !== 'string' || !id)) throw new Error('缺少录像 ID。');
-    const parse = await (parser ??= loadParser());
+    const parse = await (parser ??= loadParser(data.edge));
     const fields = {};
     const metadata = {};
     const jsonBytes = data.encoding === 'json-bytes' && (type === 'parse' || type === 'derive');

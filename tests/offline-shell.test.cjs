@@ -13,10 +13,12 @@ test('online pages and workers follow deployment, offline reload uses installed 
   assert.equal(worker(false)('api/demos/private'),undefined);
 });
 
-test('only the exact versioned 3D worker is cache-first, with a network fallback during updates',async()=>{
+test('only versioned workers and page bundles are cache-first, with a network fallback during updates',async()=>{
   const script='scene-runtime.'+'a'.repeat(64)+'.js';
-  for (const online of [true,false]) assert.equal(await (await worker(online)(script)).text(),'installed bundle');
-  assert.equal(await (await worker(true,false)(script)).text(),'deployed version');
+  for(const file of [script,'page-index.'+'b'.repeat(64)+'.js','en/page-statistics.'+'1'.repeat(64)+'.js']){
+    for (const online of [true,false]) assert.equal(await (await worker(online)(file)).text(),'installed bundle');
+    assert.equal(await (await worker(true,false)(file)).text(),'deployed version');
+  }
   for(const other of ['scene-runtime.js',script.slice(1),'en/'+script,'scene-worker.js',script.replace('a.','X.')]){
     assert.equal(await (await worker(true)(other)).text(),'deployed version');
   }

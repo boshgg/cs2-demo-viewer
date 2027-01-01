@@ -93,7 +93,7 @@
         else if (data.type === (message.type === 'parse' ? 'result' : message.type) && data.id === message.id) done(resolve, data);
         else done(reject, new Error('离线解析结果与请求不匹配'));
       };
-      try { worker.postMessage(message); } catch (error) { done(reject,error); }
+      try { worker.postMessage(window.ReplayEdge?{...message,edge:window.ReplayEdge}:message); } catch (error) { done(reject,error); }
     });
   }
   const json = (value, status=200) => Response.json(value, {status});

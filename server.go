@@ -52,6 +52,7 @@ type job struct {
 	reparseBase          *job
 	reparseBaseRevision  string
 	stopBaseCancellation func() bool
+	edgeIndex            edgeRoundIndex
 }
 
 type app struct {
@@ -148,8 +149,10 @@ func (a *app) handler() http.Handler {
 	detailCatalog := a.registerSceneDetails(mux)
 	actorCatalog := a.registerSceneActors(mux)
 	sceneRuntime := registerSceneRuntime(mux, a.assets)
+	var pages hostedBundles
 	if a.hosted != nil {
 		serviceBase = a.hosted.base
+		pages = registerHostedBundles(mux, a.assets, locale)
 		sceneCatalog = a.registerScenePacks(mux)
 		// A UI-only release can reuse an installed offline parser. Stream the
 		// embedded file once at startup, never on a catalog or page request.
@@ -161,12 +164,18 @@ func (a *app) handler() http.Handler {
 			f.Close()
 		}
 	}
+	edgeConfig, edgeClient := a.registerEdge(mux, parserDigest)
+	shellVersion := navigationVersion
+	if edgeConfig != "" {
+		shellVersion += fmt.Sprintf("-%x", sha256.Sum256([]byte(edgeConfig)))[:17]
+	}
 	mux.HandleFunc("GET /offline-assets.json", func(w http.ResponseWriter, r *http.Request) {
 		if a.hosted == nil {
 			http.NotFound(w, r)
 			return
 		}
 		paths := []string{"./", "en/", "hosted-config.js", "en/hosted-config.js"}
+		paths = append(paths, pages.paths...)
 		if sceneRuntime != "" {
 			paths = append(paths, sceneRuntime)
 		}
@@ -177,7 +186,7 @@ func (a *app) handler() http.Handler {
 			if name == "locales" {
 				return fs.SkipDir
 			}
-			if entry.IsDir() || (sceneRuntime != "" && sceneWorkerOnly(name)) {
+			if entry.IsDir() || (sceneRuntime != "" && sceneWorkerOnly(name)) || pages.inlined[name] {
 				return nil
 			}
 			switch filepath.Ext(name) {
@@ -213,6 +222,9 @@ func (a *app) handler() http.Handler {
 			fmt.Fprintf(w, "window.ReplaySceneActors=%s;", actorCatalog)
 		}
 		if a.hosted != nil {
+			if edgeConfig != "" {
+				fmt.Fprintf(w, "window.ReplayEdge=%s;\n%s\n", edgeConfig, edgeClient)
+			}
 			fmt.Fprintf(w, "window.ReplayScenePacks=%s;", sceneCatalog)
 			fmt.Fprintf(w, "if ('serviceWorker' in navigator) window.addEventListener('load',async()=>{await window.ReplaySources?.catalogReady?.();navigator.serviceWorker.register(%q,{updateViaCache:'none'}).catch(()=>{});});", serviceBase+"offline-shell.js")
 		}
@@ -228,8 +240,11 @@ func (a *app) handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		fmt.Fprintf(w, "const viewerRelease = %q;\n", appVersion)
-		fmt.Fprintf(w, "const viewerNavigation = %q;\n", navigationVersion)
+		fmt.Fprintf(w, "const viewerNavigation = %q;\n", shellVersion)
 		fmt.Fprintf(w, "const viewerParser = %q;\n", parserDigest)
+		if edgeConfig != "" {
+			fmt.Fprintf(w, "self.ReplayEdge=%s;\n%s\n", edgeConfig, edgeClient)
+		}
 		_, _ = w.Write(script)
 	})
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
@@ -293,7 +308,7 @@ func (a *app) handler() http.Handler {
 		}
 		w.Header().Set("Cache-Control", "no-cache")
 		english := r.Context().Value(localeContextKey{}) == "en"
-		if strings.HasSuffix(path, ".html") || (english && localizedScript(path)) {
+		if strings.HasSuffix(path, ".html") || (english && localizedScript(path)) || (edgeConfig != "" && path == "offline-worker.js") {
 			page, err := fs.ReadFile(a.assets, path)
 			if err != nil {
 				http.NotFound(w, r)
@@ -306,6 +321,7 @@ func (a *app) handler() http.Handler {
 			}
 			if strings.HasSuffix(path, ".html") {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				source = pages.rewrite(path, source, english)
 				if english {
 					source = strings.Replace(source, `lang="zh-CN"`, `lang="en"`, 1)
 				}
@@ -318,6 +334,9 @@ func (a *app) handler() http.Handler {
 			} else if english && path != "icons.js" {
 				source = locale.source(path, source)
 				source = strings.ReplaceAll(source, "'zh-CN'", "'en-US'")
+			}
+			if edgeConfig != "" && path == "offline-worker.js" {
+				source = edgeClient + "\n" + source
 			}
 			if strings.HasSuffix(path, ".html") {
 				links := languageLinks(serviceBase, r.URL, english)

@@ -80,7 +80,7 @@ func TestSceneRuntimeSharesOneContentAddressAcrossLanguages(t *testing.T) {
 			}
 			for _, name := range sceneRuntimeFiles {
 				for _, prefix := range []string{"", "en/"} {
-					if slices.Contains(paths, prefix+name) == sceneWorkerOnly(name) {
+					if slices.Contains(paths, prefix+name) {
 						t.Fatalf("wrong offline inclusion: %s%s", prefix, name)
 					}
 				}

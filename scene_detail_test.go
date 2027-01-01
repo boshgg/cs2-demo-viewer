@@ -95,7 +95,7 @@ func TestDetailCatalogAndBoundedRanges(t *testing.T) {
 		}
 		if online {
 			offline := request("/offline-assets.json", "GET", "").Body.String()
-			if strings.Contains(offline, "scene-detail/") || !strings.Contains(offline, "scene-quality.js") || !strings.Contains(offline, "scene-runtime.") {
+			if strings.Contains(offline, "scene-detail/") || !strings.Contains(offline, "page-index.") || !strings.Contains(offline, "scene-runtime.") {
 				t.Fatal("invalid shell prefetch")
 			}
 		}

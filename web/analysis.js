@@ -740,9 +740,13 @@
   async function loadMapImage() {
     pausePlayback('已暂停：地图楼层已更新。');
     const map = state.mapInfo; if (!map) return;
-    const request = state.mapRequest, floor = $('analysis-floor').value, image = new Image();
-    image.src = floor === 'lower' && map.lowerRadar ? map.lowerRadar : map.radar;
-    try { await image.decode(); if (request === state.mapRequest && floor === $('analysis-floor').value) state.image = image; }
+    const request = state.mapRequest, floor = $('analysis-floor').value;
+    const src = floor === 'lower' && map.lowerRadar ? map.lowerRadar : map.radar;
+    try {
+      let image = await globalThis.ViewerEdge?.radar(src);
+      if (!image) { image = new Image(); image.src = src; await image.decode(); }
+      if (request === state.mapRequest && floor === $('analysis-floor').value) state.image = image;
+    }
     catch { if (request === state.mapRequest) state.image = null; }
     if (request !== state.mapRequest) return;
     $('canvas-floor').textContent = `${floor === 'lower' ? '下层' : floor === 'upper' ? '上层' : '全部楼层'}${floor === 'all' && map.lowerRadar ? ' · 上层底图' : ''} · ${state.image ? '雷达底图' : '坐标网格'}`;

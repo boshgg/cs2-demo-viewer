@@ -85,6 +85,11 @@ func serveViewer() (plan *updatePlan) {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if hosted != nil {
+		if err := hosted.configureEdge(os.Getenv("CS2_VIEWER_CDN_ORIGIN")); err != nil {
+			log.Fatal(err)
+		}
+	}
 	if *mcp {
 		if err := runViewerMCP(*viewerURL); err != nil {
 			log.Fatal(err)

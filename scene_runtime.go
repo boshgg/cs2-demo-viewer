@@ -12,7 +12,7 @@ import (
 
 var sceneRuntimeFiles = []string{
 	"vendor/fzstd.js", "scene-map.js", "scene-geometry.js", "scene-pack.js",
-	"scene-detail.js", "scene-actor-pack.js", "scene-worker.js",
+	"scene-detail.js", "scene-actor-pack.js", "viewer-edge.js", "scene-worker.js",
 }
 
 // The page also uses these two standalone scripts on the main thread.
@@ -35,9 +35,12 @@ func registerSceneRuntime(mux *http.ServeMux, assets fs.FS) string {
 		bundle.Write(source)
 		bundle.WriteString("\n;\n")
 	}
-	body := bundle.Bytes()
+	return registerViewerJS(mux, "scene-runtime", bundle.Bytes())
+}
+
+func registerViewerJS(mux *http.ServeMux, name string, body []byte) string {
 	digest := fmt.Sprintf("%x", sha256.Sum256(body))
-	path := "scene-runtime." + digest + ".js"
+	path := name + "." + digest + ".js"
 	mux.HandleFunc("GET /"+path, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")

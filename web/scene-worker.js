@@ -55,7 +55,7 @@ async function verified(bytes,pack) {
   return Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')===pack.hash;
 }
 
-async function download(map,pack,base,retry,detail=false) {
+async function download(map,pack,base,retry,detail=false,edge) {
   const root=new URL(base,self.location.href);
   if (root.origin!==self.location.origin || !root.pathname.endsWith('/')) throw new Error('network');
   const route=detail==='actors'?'scene-actors/':detail?'scene-detail/':'scene-maps/';
@@ -66,6 +66,12 @@ async function download(map,pack,base,retry,detail=false) {
   let received=0, next=0;
   const progress=()=>postMessage({type:'download',source:'server',received,total});
   progress();
+  if(edge && !retry && globalThis.ViewerEdge) {
+    const bytes=await ViewerEdge.scene(edge,route+map,pack,{priority,progress(n){received=n;progress();}});
+    if(bytes)return bytes;
+    received=0;
+    progress();
+  }
   const response=await fetch(url,{mode:'same-origin',credentials:'omit',referrerPolicy:'no-referrer',
     redirect:'error',cache:retry?'reload':'default',priority});
   if (!response.ok) throw new Error('network');
@@ -87,13 +93,13 @@ async function download(map,pack,base,retry,detail=false) {
   return bytes;
 }
 
-async function hostedWorld(map,pack,base,retry) {
+async function hostedWorld(map,pack,base,retry,edge) {
   if (!/^[a-f0-9]{64}$/.test(pack.hash) || !Number.isInteger(pack.size) ||
       pack.size<77 || pack.size>ScenePack.maxFile) throw new Error('pack');
   const key='hosted:'+map;
   const saved=!retry && await optionalCache('get',key);
   const cached=saved?.hash===pack.hash && await verified(saved.bytes,pack);
-  const bytes=cached?saved.bytes:await download(map,pack,base,retry);
+  const bytes=cached?saved.bytes:await download(map,pack,base,retry,false,edge);
   if (!cached && !await verified(bytes,pack)) throw new Error('pack');
   const source=cached?'server-cache':'server';
   postMessage({type:'progress',source});
@@ -102,7 +108,7 @@ async function hostedWorld(map,pack,base,retry) {
   return {source,world};
 }
 
-async function prepare({ map, hosted, file, remove, pack, base, retry }) {
+async function prepare({ map, hosted, file, remove, pack, base, retry, edge }) {
   if (!SceneMap.canonical(map)) throw new Error('mismatch');
   if (remove) await cache('delete', map);
   let bytes, source, world;
@@ -125,7 +131,7 @@ async function prepare({ map, hosted, file, remove, pack, base, retry }) {
   }
   if (!world) {
     if (!hosted || !pack) throw new Error('missing');
-    try { ({source,world}=await hostedWorld(map,pack,base,retry)); }
+    try { ({source,world}=await hostedWorld(map,pack,base,retry,edge)); }
     catch { throw new Error('network'); }
   }
   if (file) {
@@ -157,14 +163,14 @@ async function preload(files) {
 // The base layer stays interactive while a separate instance of this worker
 // prepares detail. The GPU acknowledges each transfer before we decode more.
 let detailStream,remaining;
-async function startDetail({map,pack,base,tier,retry}) {
+async function startDetail({map,pack,base,tier,retry,edge}) {
   if (!globalThis.SceneDetail) importScripts('./scene-detail.js');
   if (!SceneMap.canonical(map) || !['hd','full'].includes(tier) || !/^[a-f0-9]{64}$/.test(pack.hash) ||
       !Number.isInteger(pack.size) || pack.size<256 || pack.size>SceneDetail.maxFile) throw new Error('detail');
   const key='detail:'+tier+':'+map;
   const saved=!retry && await optionalCache('get',key);
   const cached=saved?.hash===pack.hash && await verified(saved.bytes,pack);
-  const bytes=cached?saved.bytes:await download(map,pack,base,retry,true);
+  const bytes=cached?saved.bytes:await download(map,pack,base,retry,true,edge);
   if(!cached && !await verified(bytes,pack))throw new Error('detail');
   detailStream=SceneDetail.open(bytes,map);
   const {info,albedo,shade}=detailStream;
@@ -195,14 +201,14 @@ function detailNext(){
   if (!remaining)detailStream=null;
 }
 
-async function actorBatch({id,pack,base,retry}) {
+async function actorBatch({id,pack,base,retry,edge}) {
   if (!globalThis.SceneActorPack) importScripts('./scene-actor-pack.js');
   if(!SceneActorPack.families.includes(id) || !/^[a-f0-9]{64}$/.test(pack.hash) ||
       !Number.isInteger(pack.size) || pack.size<256 || pack.size>SceneActorPack.maxFile) throw new Error('actors');
   const key='actor:'+id;
   const saved=!retry && await optionalCache('get',key);
   const cached=saved?.hash===pack.hash && await verified(saved.bytes,pack);
-  const bytes=cached?saved.bytes:await download(id,pack,base,retry,'actors');
+  const bytes=cached?saved.bytes:await download(id,pack,base,retry,'actors',edge);
   if(!cached && !await verified(bytes,pack))throw new Error('actors');
   const {atlas,...layer}=SceneActorPack.decode(bytes,id,fzstd);
   const blob=new Blob([atlas],{type:'image/webp'});

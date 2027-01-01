@@ -187,6 +187,12 @@ func (a *app) playback(w http.ResponseWriter, r *http.Request) {
 	if name == "index" {
 		now := time.Now()
 		_ = os.Chtimes(path, now, now)
+		if a.hosted.edgeEnabled() && hostedGuest(ctx) && edgeID.MatchString(key.id) &&
+			edgeRevision.MatchString(key.revision) && strings.HasPrefix(key.revision, key.id) {
+			if sums := j.edgeIndex.digests(ctx, path, key.revision); sums != "" {
+				w.Header().Set("X-Viewer-Round-Hashes", sums)
+			}
+		}
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "private, no-store")

@@ -114,7 +114,7 @@
             if(task===job)fail();
           } finally {bitmap?.close?.();}
         };
-        task.postMessage({actors:true,id,pack:root.ReplaySceneActors[id],base:root.ReplayServiceBase,retry});
+        task.postMessage({actors:true,id,pack:root.ReplaySceneActors[id],base:root.ReplayServiceBase,retry,edge:root.ReplayEdge?.origin});
       } catch {fail();}
     }
     function request(renderer,sample) {

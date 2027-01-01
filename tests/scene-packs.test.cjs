@@ -65,7 +65,7 @@ function harness({store,respond,location=origin+'/viewer/en/scene-worker.js',ove
 }
 
 test('shared classic worker decodes the base map without calling importScripts even when opening a new equipment group',async()=>{
-  const scripts=['vendor/fzstd','scene-map','scene-geometry','scene-pack','scene-detail','scene-actor-pack','scene-worker'];
+  const scripts=['vendor/fzstd','scene-map','scene-geometry','scene-pack','scene-detail','scene-actor-pack','viewer-edge','scene-worker'];
   const code="'use strict';\n"+scripts.map(name=>fs.readFileSync(require.resolve('../web/'+name+'.js'),'utf8')).join('\n;\n');
   const messages=[];
   let imports=0;

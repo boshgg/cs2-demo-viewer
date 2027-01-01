@@ -135,7 +135,7 @@
             if (job===worker) failure();
           }
         };
-        job.postMessage({detail:true,map,tier,pack:packs[tier],base:root.ReplayServiceBase,retry});
+        job.postMessage({detail:true,map,tier,pack:packs[tier],base:root.ReplayServiceBase,retry,edge:root.ReplayEdge?.origin});
       } catch { failure(); }
     }
     function prepare(id,source,gpu) {

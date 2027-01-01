@@ -1,4 +1,4 @@
 package main
 
-const appVersion = "5.6.1"
+const appVersion = "5.7.0"
 const parserVersion = "demoinfocs-golang v5.3.0"

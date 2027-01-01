@@ -23,12 +23,12 @@
   function background(path) {
     const base = (window.ReplayServiceBase || '/').replace(/\/$/, '');
     if (typeof path !== 'string' || !path.startsWith(base + '/maps/') || !/^[\w.-]+\.png$/.test(path.slice(base.length + 6))) return Promise.resolve(null);
-    if (!images.has(path)) images.set(path, new Promise(resolve => {
+    if (!images.has(path)) images.set(path, Promise.resolve(globalThis.ViewerEdge?.radar(path)).then(found => found || new Promise(resolve => {
       const image = new Image();
       image.onload = () => resolve(image);
       image.onerror = () => { images.delete(path); resolve(null); };
       image.src = path;
-    }));
+    })));
     return images.get(path);
   }
   function choices(select, rows, preferred) {

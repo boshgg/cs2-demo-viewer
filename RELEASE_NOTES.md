@@ -1,3 +1,10 @@
+## v5.7.0 · 网页加载与区域缓存
+
+- 回放、地图、数据与 AI 分析按页面和语言合并程序文件。回放页的脚本请求从 35 个减少到 3 个，内容不变时直接复用缓存。
+- 网站可选接入独立的只读节点，分发雷达图、3D 场景、离线解析器和公开回合。浏览器校验文件，节点异常时从原站继续读取。公开回合每次取用前仍由原站确认访问权限。
+- 本地录像仍留在浏览器内。账号、密钥、个人分析与原始 Demo 不通过节点，桌面版继续本机运行。
+- Hosted pages now use content-addressed bundles. Optional read-only regional caching verifies public assets and playback parts with a same-origin fallback. No mirror is enabled by default.
+
 ## v5.6.1 · 加快再次打开 3D 回放
 
 - 地图、人物和装备共用一份解码脚本，中英文页面共用缓存。脚本内容更新后自动获取新版，减少在弱网下重复确认文件的等待时间。

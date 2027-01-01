@@ -399,7 +399,7 @@
     state.bounds = { x: (minX + maxX) / 2 - extent / 2, y: (minY + maxY) / 2 + extent / 2, scale: extent / 1024 };
   }
   async function readMap(mapName, signal) {
-    const loadImage = (src) => new Promise((resolve) => {
+    const loadImage = async (src) => await globalThis.ViewerEdge?.radar(src) || new Promise((resolve) => {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);

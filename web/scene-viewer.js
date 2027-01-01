@@ -239,7 +239,7 @@
         };
         task.onerror=()=>{if (worker===task) failure('format');};
         task.postMessage({map:activeMap,hosted:!desktop(),file,remove,retry,
-          pack:packInfo(),base:root.ReplayServiceBase});
+          pack:packInfo(),base:root.ReplayServiceBase,edge:root.ReplayEdge?.origin});
       } catch { failure('format'); }
     }
     // On a direct 3D link, fetch the first map alongside the first round.

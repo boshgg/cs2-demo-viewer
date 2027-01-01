@@ -18,6 +18,7 @@ import (
 type hostedSite struct {
 	origin, host, base, sessionURL string
 	authClient                     *http.Client
+	edge                           *hostedEdge
 }
 
 var hostedPath = regexp.MustCompile("^/([a-zA-Z0-9_-]+/)*$")
@@ -79,6 +80,8 @@ func (s *hostedSite) serve(mux *http.ServeMux, w http.ResponseWriter, r *http.Re
 	if r.URL.Path == "/insights.html" {
 		csp = strings.Replace(csp, "connect-src 'self'", "connect-src 'self' https: http://localhost:* http://127.0.0.1:* http://[::1]:*", 1)
 		csp = strings.Replace(csp, "img-src 'self'", "img-src 'self' https:", 1)
+	} else if s.edgeEnabled() {
+		csp = strings.Replace(csp, "connect-src 'self'", "connect-src 'self' "+s.edge.Origin, 1)
 	}
 	w.Header().Set("Content-Security-Policy", csp)
 	if !strings.HasPrefix(r.URL.Path, "/api/") {

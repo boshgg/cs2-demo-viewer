@@ -97,9 +97,10 @@
     return { demo:await new Response(blob).json() };
   }
 
-  async function fetchPacket(fetcher, url, signal, priority, progress) {
+  async function fetchPacket(fetcher, url, signal, priority, progress, headers) {
     const res = await fetcher(url, { signal, priority, cache:'no-store' });
     if (!res.ok) throw failure(res.status, res.status === 409 ? '录像已更新，请重新打开' : '暂时无法分段读取回放');
+    headers?.(res.headers);
     const size = Number(res.headers?.get('X-Replay-Bytes'));
     if (!progress || !res.body?.getReader || !(size > 0)) return res.blob();
     const reader = res.body.getReader(), chunks = [];
@@ -121,9 +122,11 @@
 
   async function onlineSource(id, fetcher, signal, report) {
     const url = '/api/demos/' + encodeURIComponent(id), path = url + '/playback';
-    let packet;
+    let packet,hashes;
     try {
-      packet = await fetchPacket(fetcher, path, signal, 'high', n => report('正在读取回合目录…', .05 + n * .22));
+      packet = await fetchPacket(fetcher, path, signal, 'high', n => report('正在读取回合目录…', .05 + n * .22), headers=>{
+        if(globalThis.ReplayEdge)hashes=headers?.get('X-Viewer-Round-Hashes')?.split(',');
+      });
     } catch (err) {
       check(signal);
       if (![404, 405, 503].includes(err.status)) throw err;
@@ -135,8 +138,14 @@
     }
     const index = await new Response(packet).json();
     if (index.demo?.id !== id || !index.parts?.length || typeof index.revision !== 'string') throw failure(502,'回放数据不完整，请重试');
-    return { ...index, read:(part, cancel, priority, progress) =>
-      fetchPacket(fetcher, path + '?part=' + part + '&rev=' + encodeURIComponent(index.revision), cancel, priority, progress) };
+    return { ...index, async read(part, cancel, priority, progress) {
+      if (hashes?.length===index.parts.length && hashes[part] && globalThis.ViewerEdge) {
+        const result=await globalThis.ViewerEdge.round(globalThis.ReplayEdge,id,index.revision,part,hashes[part],{signal:cancel,priority});
+        check(cancel);
+        if(result){progress?.(1);return result;}
+      }
+      return fetchPacket(fetcher, path + '?part=' + part + '&rev=' + encodeURIComponent(index.revision), cancel, priority, progress);
+    }};
   }
 
   function expand(part, range) {
